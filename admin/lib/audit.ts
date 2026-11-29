@@ -1,5 +1,12 @@
 import { createServiceClient } from "@/lib/supabase/server";
+import { rangePage } from "@/lib/paging";
 import { getAdminOrNull } from "@/lib/auth";
+import { AUDIT_ACTIONS, type AuditAction, type AuditEntry } from "./auditConstants";
+
+// Client components (audit table filters) must import these from
+// ./auditConstants directly — this module is server-only.
+export { AUDIT_ACTIONS } from "./auditConstants";
+export type { AuditAction, AuditEntry } from "./auditConstants";
 
 /**
  * Admin audit trail (admin_audit_log, see
@@ -12,48 +19,6 @@ import { getAdminOrNull } from "@/lib/auth";
  *  • Never put credentials or raw webhook PII payloads into metadata.
  */
 
-export const AUDIT_ACTIONS = [
-  "login_succeeded",
-  "login_failed",
-  "login_rate_limited",
-  "settings_update",
-  "plan_upsert",
-  "plan_toggle",
-  "royalty_mark_paid",
-  "transaction_override",
-  "transaction_settlement_retry",
-  "transaction_refund",
-  "subscription_extend",
-  "subscription_revoke",
-  "team_invite",
-  "team_role_change",
-  "team_remove",
-  "support_lookup",
-  "parent_contact_update",
-  "parent_slot_grant",
-  "privacy_purge_locations",
-  "emergency_locate",
-  "qris_merchant_link",
-  "qris_static_qr_set",
-  "qris_token_refresh",
-  "qris_worker_run",
-  "app_update_publish",
-  "about_content_update",
-] as const;
-
-export type AuditAction = (typeof AUDIT_ACTIONS)[number];
-
-export interface AuditEntry {
-  id: number;
-  created_at: string;
-  actor_email: string;
-  action: string;
-  scope: string;
-  description: string;
-  metadata: Record<string, unknown>;
-  ip_address: string | null;
-  user_agent: string | null;
-}
 
 /**
  * Best-effort request context. Server actions run outside the request scope
@@ -66,9 +31,11 @@ export async function getRequestContext(): Promise<{
   try {
     const { headers } = await import("next/headers");
     const h = await headers();
-    const fwd = h.get("x-forwarded-for");
+    const cfIp = h.get("cf-connecting-ip")?.trim();
+    const realIp = h.get("x-real-ip")?.trim();
+    const fwd = h.get("x-forwarded-for")?.split(",")[0]?.trim();
     return {
-      ip: fwd ? fwd.split(",")[0].trim() : h.get("x-real-ip"),
+      ip: cfIp || realIp || fwd || null,
       userAgent: h.get("user-agent"),
     };
   } catch {
@@ -122,33 +89,72 @@ export async function writeAudit(opts: {
   }
 }
 
-/** Newest-first page of the trail for /admin/audit. */
+/** Rows per page for the audit table. */
+export const AUDIT_PAGE_SIZE = 10;
+
+/**
+ * Newest-first page of the trail for /admin/audit.
+ *
+ * Filtering, counting (`count: exact`) and slicing all happen in Postgres —
+ * the table no longer ships 300 rows to the browser and filters client-side.
+ */
 export async function getAuditLog(opts: {
   action?: string;
   actor?: string;
-  limit?: number;
-}): Promise<{ entries: AuditEntry[]; total: number }> {
+  page?: number;
+  pageSize?: number;
+}): Promise<{
+  entries: AuditEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+}> {
   const db = createServiceClient();
-  const limit = Math.min(opts.limit ?? 200, 500);
+  const pageSize = Math.min(Math.max(opts.pageSize ?? AUDIT_PAGE_SIZE, 1), 100);
+  const page = Math.max(1, Math.floor(opts.page ?? 1));
 
-  let query = db
-    .from("admin_audit_log")
-    .select("*", { count: "exact", head: false })
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  // Only whitelisted actions reach the query — the value comes from the URL.
+  const action =
+    opts.action && opts.action !== "all" &&
+    (AUDIT_ACTIONS as readonly string[]).includes(opts.action)
+      ? opts.action
+      : undefined;
+  const actor = opts.actor?.replace(/[,()*%\\]/g, " ").trim().slice(0, 80);
 
-  if (opts.action && opts.action !== "all") {
-    query = query.eq("action", opts.action);
-  }
-  if (opts.actor) {
-    query = query.ilike("actor_email", `%${opts.actor}%`);
-  }
-
-  const { data, error, count } = await query;
-  if (error) throw error;
+  // rangePage() clamps an out-of-range ?page= to the last real page instead of
+  // letting PostgREST's 416 (PGRST103) throw.
+  const result = await rangePage<AuditEntry>({
+    page,
+    pageSize,
+    fetchRange: (lo, hi) => {
+      let query = db
+        .from("admin_audit_log")
+        .select("*", { count: "exact", head: false })
+        .order("created_at", { ascending: false })
+        .range(lo, hi);
+      if (action) query = query.eq("action", action);
+      if (actor) query = query.ilike("actor_email", `%${actor}%`);
+      return query as unknown as PromiseLike<{
+        data: AuditEntry[] | null;
+        count?: number | null;
+        error: { code?: string; message: string } | null;
+      }>;
+    },
+    countRows: async () => {
+      let query = db
+        .from("admin_audit_log")
+        .select("id", { count: "exact", head: true });
+      if (action) query = query.eq("action", action);
+      if (actor) query = query.ilike("actor_email", `%${actor}%`);
+      const { count } = await query;
+      return count ?? 0;
+    },
+  });
 
   return {
-    entries: (data ?? []) as unknown as AuditEntry[],
-    total: count ?? 0,
+    entries: result.rows,
+    total: result.total,
+    page: result.page,
+    pageSize,
   };
 }

@@ -50,7 +50,18 @@ function parseIntEnv(name, fallback) {
 async function runSweep(store, { log = console } = {}) {
   const out = { expired: 0, polled: 0, settled: 0, reconciled: 0 };
 
-  // ---- 1) expiry pass ------------------------------------------------------
+  // ---- 1) C-5: reconcile stranded settlements FIRST ------------------------
+  // Orders whose journal was claimed (matched_journal_id != null) must be
+  // reconciled BEFORE the expiry pass so a paid customer never gets marked
+  // expired just because expires_at ticked past while RPC was retrying.
+  try {
+    out.reconciled = await reconcileStrandedSettlements(store, { log });
+    if (out.reconciled > 0) log.log('[worker] reconciled', out.reconciled, 'stranded order(s)');
+  } catch (err) {
+    log.error('[worker] reconcile pass gagal:', err.code || err.message);
+  }
+
+  // ---- 2) expiry pass (unclaimed orders only) ------------------------------
   try {
     const stale = await store.listStalePendingOrders(store.db, parseIntEnv('WORKER_EXPIRE_BATCH', DEFAULT_EXPIRE_BATCH));
     for (const order of stale) {
@@ -64,10 +75,9 @@ async function runSweep(store, { log = console } = {}) {
     if (out.expired > 0) log.log('[worker] expired', out.expired, 'order(s)');
   } catch (err) {
     log.error('[worker] expiry pass gagal:', err.code || err.message);
-    // Expiry failed — settlement can still proceed; don't abort the sweep.
   }
 
-  // ---- 2) smart selection --------------------------------------------------
+  // ---- 3) smart selection --------------------------------------------------
   let merchants = [];
   try {
     merchants = await store.listMerchantsWithPendingOrders(store.db);
@@ -75,9 +85,6 @@ async function runSweep(store, { log = console } = {}) {
     log.error('[worker] smart selection gagal:', err.code || err.message);
     return out;
   }
-  // Default (production) posture: only merchants with live PENDING orders.
-  // WORKER_POLL_ALL_MERCHANTS is a debug escape hatch that widens the set to
-  // every active merchant — polling without PENDING invites rate flags.
   if (/^(1|true|yes)$/i.test(process.env.WORKER_POLL_ALL_MERCHANTS || '')) {
     try {
       merchants = await store.listActiveMerchants(store.db);
@@ -85,7 +92,8 @@ async function runSweep(store, { log = console } = {}) {
       log.error('[worker] listActiveMerchants gagal:', err.code || err.message);
     }
   }
-  // ---- 3) poll + settle per merchant --------------------------------------
+
+  // ---- 4) poll + settle per merchant --------------------------------------
   for (const merchant of merchants) {
     if (merchant.status === 'disabled') continue;
     out.polled += 1;
@@ -95,22 +103,8 @@ async function runSweep(store, { log = console } = {}) {
       await store.touchMerchantSync(store.db, merchant.id);
       if (settled > 0) log.log('[worker] merchant', merchant.merchant_id, 'settled', settled, 'order(s)');
     } catch (err) {
-      // pollAndSettle already swallows per-merchant token failures; anything
-      // reaching here is a programming/store error — log and keep going.
       log.error('[worker] poll gagal untuk merchant', merchant.merchant_id, err.code || err.message);
     }
-  }
-
-  // ---- 4) C-5: reconcile stranded settlements -----------------------------
-  // Orders whose journal was claimed but whose settle_transaction failed are
-  // invisible to the poll path (claimedRefs skip) — re-attempt the idempotent
-  // RPC here so a paid customer always gets their subscription. Runs even when
-  // no merchant had pending orders (the stranded set is independent of it).
-  try {
-    out.reconciled = await reconcileStrandedSettlements(store, { log });
-    if (out.reconciled > 0) log.log('[worker] reconciled', out.reconciled, 'stranded order(s)');
-  } catch (err) {
-    log.error('[worker] reconcile pass gagal:', err.code || err.message);
   }
 
   return out;
@@ -137,10 +131,13 @@ function createWorker(opts = {}) {
     const started = Date.now();
     try {
       const result = await runSweep(store, { log });
-      log.log(
-        `[worker] sweep selesai dalam ${Date.now() - started}ms: ` +
-          `expired=${result.expired} polled=${result.polled} settled=${result.settled} reconciled=${result.reconciled}`,
-      );
+      const active = result.expired + result.polled + result.settled + result.reconciled;
+      if (active > 0 || process.env.QRIS_DEBUG === '1') {
+        log.log(
+          `[worker] sweep selesai dalam ${Date.now() - started}ms: ` +
+            `expired=${result.expired} polled=${result.polled} settled=${result.settled} reconciled=${result.reconciled}`,
+        );
+      }
       return result;
     } finally {
       sweeping = false;

@@ -2,45 +2,189 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   Sensoria Dashboard — Admin Template Light Design Tokens & Components
+   ========================================================================== */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+
+  /* Canvas & surfaces */
+  --cream: #F4EEE8;
+  --cream-2: #EFE7DF;
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FA;
+
+  /* Ink & typography */
+  --ink: #1E2230;
+  --ink-2: #666D7B;
+  --ink-3: #8D95A3;
+  --ink-soft: #3A4152;
+
+  /* Primary violet accent */
+  --primary: #7C5AE8;
+  --primary-600: #6B46DC;
+  --primary-200: #A78BFA;
+  --primary-050: #F0EBFE;
+  --primary-line: #DCCFFB;
+  --primary-strong: #6B46DC;
+  --primary-glow: rgba(124, 90, 232, 0.14);
+  --grad-accent: linear-gradient(135deg, #8B6BF2 0%, #6B46DC 100%);
+
+  /* Semantic status & tints */
+  --green: #23A55A;
+  --green-050: #E9F7EF;
+  --green-line: #DCEFE3;
+  --green-strong: #16794A;
+
+  --red: #E5484D;
+  --red-tint: #FDECEC;
+  --red-line: #F7D5D6;
+  --red-strong: #B4292E;
+  --red-solid: #CC3A3F;
+
+  --amber: #F7C948;
+  --amber-tint: #FEF6E4;
+  --amber-line: #F5E0A3;
+  --amber-strong: #936401;
+
+  --blue: #6BA5F5;
+  --blue-tint: #EAF3FE;
+  --blue-line: #C8DEFA;
+  --blue-strong: #2B62AE;
+
+  /* Borders & subtle chrome */
+  --line-on-cream: #EFE9E3;
+  --line-on-white: #F1F2F5;
+  --chip: #F5F6F8;
+  --chip-hover: #EDEFF3;
+  --row-hover: #FBFAFD;
+  --hover-soft: #F7F5FB;
+  --track: #E7E9EE;
+  --card-border: rgba(31, 36, 48, 0.045);
+
+  /* Radii & shadows */
+  --r-card: 20px;
+  --r-panel: 22px;
+  --r-sidebar: 26px;
+  --r-tile: 14px;
+  --r-pill: 999px;
+
+  --shadow-card: 0 6px 18px rgba(31, 36, 48, 0.05), 0 1px 2px rgba(31, 36, 48, 0.03);
+  --shadow-panel: 0 12px 32px rgba(31, 36, 48, 0.06);
+  --shadow-nav: 0 10px 20px rgba(108, 70, 220, 0.30);
+  --shadow-pop: 0 16px 40px rgba(31, 36, 48, 0.14);
 }
 
+html,
 body {
-  @apply bg-ink text-slate-100 antialiased;
-  background-image:
-    radial-gradient(60rem 60rem at 120% -10%, rgba(13, 148, 136, 0.14), transparent 60%),
-    radial-gradient(50rem 50rem at -20% 110%, rgba(30, 64, 175, 0.12), transparent 60%);
-  background-attachment: fixed;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--font-ui), "Plus Jakarta Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display), "Poppins", var(--font-ui), sans-serif;
+  letter-spacing: -0.02em;
+}
+
+::selection {
+  background: var(--primary-050);
+  color: var(--ink);
 }
 
 @layer components {
-  /* Glassmorphism card — the shared surface for every module. */
+  /* Elevated white card matching Admin Template .card / .panel */
   .glass-card {
-    @apply rounded-2xl border border-ink-line bg-ink-card/60 backdrop-blur-card shadow-glass;
+    background: var(--surface);
+    border: 1px solid var(--card-border);
+    border-radius: var(--r-card);
+    box-shadow: var(--shadow-card);
   }
 
   .glass-input {
-    @apply w-full rounded-xl border border-ink-line bg-white/5 px-3 py-2 text-sm text-slate-100
-      placeholder:text-slate-500 outline-none transition
-      focus:border-teal focus:ring-2 focus:ring-teal/30;
+    @apply w-full px-3.5 py-2.5 text-sm outline-none transition;
+    min-height: 42px;
+    border-radius: var(--r-tile);
+    border: 1px solid var(--line-on-cream);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .glass-input::placeholder {
+    color: var(--ink-3);
+  }
+  .glass-input:focus {
+    border-color: var(--primary-200);
+    box-shadow: 0 0 0 3px var(--primary-glow);
+  }
+  .glass-input:disabled {
+    background: var(--surface-2);
+    color: var(--ink-3);
+    cursor: not-allowed;
   }
 
-  .btn-teal {
-    @apply inline-flex items-center gap-2 rounded-xl bg-teal-deep px-4 py-2 text-sm font-semibold
-      text-white transition hover:bg-teal disabled:cursor-not-allowed disabled:opacity-50;
+  /* Primary pill button matching Admin Template .btn */
+  .btn-teal,
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-45;
+    border-radius: var(--r-pill);
+    background: var(--grad-accent);
+    box-shadow: var(--shadow-nav);
+  }
+  .btn-teal:hover:not(:disabled),
+  .btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    opacity: 0.96;
+  }
+  .btn-teal:active:not(:disabled),
+  .btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
   }
 
+  /* Secondary / line pill button matching Admin Template .btn--line & .btn--ghost */
   .btn-ghost {
-    @apply inline-flex items-center gap-2 rounded-xl border border-ink-line px-3 py-1.5 text-sm
-      font-medium text-slate-300 transition hover:border-teal/50 hover:text-teal;
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line-on-cream);
+    background: var(--surface);
+    color: var(--ink-soft);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: var(--primary-line);
+    background: var(--hover-soft);
+    color: var(--primary-strong);
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-45;
+    border-radius: var(--r-pill);
+    background: var(--red-solid);
+    box-shadow: 0 8px 18px rgba(204, 58, 63, 0.25);
+  }
+  .btn-danger:hover:not(:disabled) {
+    opacity: 0.94;
+    transform: translateY(-1px);
   }
 
   .table-head {
-    @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400;
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-2);
+    border-bottom: 1px solid var(--line-on-white);
+    white-space: nowrap;
   }
 
   .table-cell {
-    @apply px-4 py-3 text-sm text-slate-200;
+    padding: 12px;
+    font-size: 13.5px;
+    color: var(--ink);
+    vertical-align: middle;
   }
 }

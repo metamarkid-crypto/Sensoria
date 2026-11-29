@@ -71,7 +71,16 @@ export const syncPushToken = async (): Promise<void> => {
   // terdaftar walau pengguna akan mengizinkannya.
   await ensureMessageChannel();
   const granted = await requestNotificationPermission();
-  if (!granted) return;
+  if (!granted) {
+    if (lastSynced) {
+      await supabase
+        .from('device_push_tokens')
+        .update({ speak: false, updated_at: new Date().toISOString() })
+        .eq('device_id', deviceId);
+      lastSynced = '';
+    }
+    return;
+  }
 
   const token = await getPushToken();
   if (!token) return;

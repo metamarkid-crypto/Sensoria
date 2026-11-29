@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { View, Text, Image, StyleSheet, Animated, Pressable } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { AACWord, useAACStore, resolveWordText } from '../../store/useAACStore';
-import { getLocalImage } from '../../assets/imageMap';
+import { resolveCardImageSource } from '../../assets/seedImageKey';
 
 interface AACCardProps {
   item: AACWord;
@@ -39,6 +39,8 @@ const HIGH_CONTRAST_CATEGORY: Record<string, { bg: string; border: string }> = {
   animal: { bg: '#BEF264', border: '#4D7C0F' },
   clothing: { bg: '#F0ABFC', border: '#A21CAF' },
   color: { bg: '#D8B4FE', border: '#7E22CE' },
+  question: { bg: '#FDBA74', border: '#C2410C' },
+  grammar: { bg: '#99F6E4', border: '#0F766E' },
 };
 
 /** Standard soft-pastel category palette (Appearance → Warna Kategori Kartu). */
@@ -57,6 +59,8 @@ const SOFT_CATEGORY_PALETTE: Record<string, { bg: string; border: string }> = {
   animal: { bg: '#F7FEE7', border: '#D9F99D' },
   clothing: { bg: '#FDF4FF', border: '#F5D0FE' },
   color: { bg: '#FAF5FF', border: '#E9D5FF' },
+  question: { bg: '#FFF7ED', border: '#FED7AA' },
+  grammar: { bg: '#F0FDFA', border: '#99F6E4' },
 };
 
 const FONT_SIZE_MAP: Record<'A-' | 'A' | 'A+', number> = {
@@ -99,21 +103,12 @@ const AACCard = React.memo(({ item, onPress, onLongPress }: AACCardProps) => {
     }).start();
   };
 
-  // Determine image source
-  let imageSource = null;
-  if (item.isCustom) {
-    imageSource = { uri: item.imageUrl };
-  } else {
-    // word_id ex: "Saya", transform to "saya.png"
-    const expectedFilename = `${item.word_id.toLowerCase().replace(/\s+/g, '_')}.png`;
-    
-    // Attempt to load from local mapped assets
-    imageSource = getLocalImage(expectedFilename, childProfile?.gender?.toLowerCase() as 'boy' | 'girl');
-    if (!imageSource && item.imageUrl) {
-      // Fallback if not found in mapping (Remote ARASAAC Community)
-      imageSource = { uri: item.imageUrl };
-    }
-  }
+  // Resolve card image by immutable seed ID for built-in cards so renaming a
+  // card NEVER drops its Sensoria illustration or falls back to ARASAAC.
+  const imageSource = resolveCardImageSource(
+    item,
+    childProfile?.gender?.toLowerCase() as 'boy' | 'girl' | undefined,
+  );
 
   // Determine Semantic Colors via O(1) dictionary lookup
   const activePalette = enableCategoryColors

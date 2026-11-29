@@ -24,19 +24,27 @@ const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 function makeFakeDb(seed = {}) {
   const state = {
     devices: [],
+    family_links: [],
     plans: [],
     qris_merchants: [],
     qris_orders: [],
     transactions: [],
+    discount_codes: [],
+    discount_redemptions: [],
+    agencies: [],
+    agency_users: [],
+    agency_applications: [],
+    agency_referrals: [],
+    agency_commissions: [],
+    agency_device_blocks: [],
+    agency_rate_overrides: [],
+    currency_configs: [],
     ...(seed || {}),
   };
 
-  let table;
-  let q;
-
-  /** Build one chained query against one table. */
-  function query() {
-    q = {
+  /** Build one isolated chained query against one table (Promise.all safe). */
+  function query(table) {
+    const q = {
       _filters: [],
       _select: '*',
       _single: false,
@@ -86,10 +94,9 @@ function makeFakeDb(seed = {}) {
       maybeSingle() { q._maybe = true; return q; },
       count(fn) { q._countFn = fn; return q; },
 
-      // -- execution --------------------------------------------------------
       async then(resolve, reject) {
         try {
-          resolve(run());
+          resolve(run(table, q));
         } catch (e) {
           reject(e);
         }
@@ -99,7 +106,7 @@ function makeFakeDb(seed = {}) {
   }
 
   /** Apply the built query against the in-memory state (synchronous core). */
-  function run() {
+  function run(table, q) {
     const rows = state[table] ?? [];
     const f = q._filters;
 
@@ -203,9 +210,7 @@ function makeFakeDb(seed = {}) {
 
   const api = {
     from(t) {
-      table = t;
-      q = query();
-      return q;
+      return query(t);
     },
     async rpc(fn, params) {
       state.rpcLog = state.rpcLog || [];
@@ -248,6 +253,91 @@ function makeFakeDb(seed = {}) {
         return { data: clone(order), error: null };
       }
 
+      if (fn === 'discount_evaluate') {
+        if (state.discountInstalled === false) {
+          return { data: null, error: { code: '42883', message: 'function discount_evaluate does not exist' } };
+        }
+        return { data: evaluateDiscount(state, params), error: null };
+      }
+
+      if (fn === 'reserve_discount_code') {
+        const verdict = evaluateDiscount(state, {
+          p_code: params.p_code,
+          p_plan_id: params.p_plan_id,
+          p_device_id: params.p_device_id,
+        });
+        if (!verdict.ok) return { data: verdict, error: null };
+        if (state.discount_redemptions.some((r) => r.transaction_ref === params.p_transaction_ref)) {
+          return { data: null, error: { code: '23505', message: 'duplicate transaction_ref' } };
+        }
+        state.discount_redemptions.push({
+          code_id: verdict.code_id,
+          transaction_ref: params.p_transaction_ref,
+          child_device_id: params.p_device_id,
+          plan_id: params.p_plan_id,
+          original_amount: verdict.original_amount,
+          discount_amount: verdict.discount_amount,
+          final_amount: verdict.final_amount,
+          status: 'reserved',
+        });
+        const code = state.discount_codes.find((c) => c.id === verdict.code_id);
+        code.redemption_count = (code.redemption_count || 0) + 1;
+        return { data: verdict, error: null };
+      }
+
+      if (fn === 'release_discount_code' || fn === 'settle_discount_code') {
+        const row = state.discount_redemptions.find(
+          (r) => r.transaction_ref === params.p_transaction_ref && r.status === 'reserved',
+        );
+        if (!row) return { data: false, error: null };
+        row.status = fn === 'release_discount_code' ? 'released' : 'settled';
+        if (fn === 'release_discount_code') {
+          const code = state.discount_codes.find((c) => c.id === row.code_id);
+          code.redemption_count = Math.max(0, (code.redemption_count || 0) - 1);
+        }
+        return { data: true, error: null };
+      }
+
+      if (fn === 'agency_evaluate') {
+        if (state.agencyInstalled === false) {
+          return { data: null, error: { code: '42883', message: 'function agency_evaluate does not exist' } };
+        }
+        return { data: evaluateAgency(state, params), error: null };
+      }
+
+      if (fn === 'agency_reserve_referral') {
+        const verdict = evaluateAgency(state, {
+          p_code: params.p_code,
+          p_plan_id: params.p_plan_id,
+          p_device_id: params.p_device_id,
+        });
+        if (!verdict.ok) return { data: verdict, error: null };
+        if (state.agency_referrals.some((r) => r.transaction_ref === params.p_transaction_ref)) {
+          return { data: null, error: { code: '23505', message: 'duplicate referral ref' } };
+        }
+        state.agency_referrals.push({
+          agency_id: verdict.agency_id,
+          code_id: verdict.code_id,
+          transaction_ref: params.p_transaction_ref,
+          child_device_id: params.p_device_id,
+          plan_id: params.p_plan_id,
+          original_amount: verdict.original_amount,
+          discount_amount: verdict.discount_amount,
+          final_amount: verdict.final_amount,
+          status: 'reserved',
+        });
+        return { data: verdict, error: null };
+      }
+
+      if (fn === 'agency_release_referral' || fn === 'agency_settle_referral') {
+        const row = state.agency_referrals.find(
+          (r) => r.transaction_ref === params.p_transaction_ref && r.status === 'reserved',
+        );
+        if (!row) return { data: false, error: null };
+        row.status = fn === 'agency_release_referral' ? 'released' : 'settled';
+        return { data: true, error: null };
+      }
+
       if (fn === 'settle_transaction') {
         const row = state.transactions.find((r) => r.transaction_ref === params.p_transaction_ref);
         if (!row) return { data: null, error: { message: `settle_transaction: transaction ${params.p_transaction_ref} not found` } };
@@ -255,6 +345,7 @@ function makeFakeDb(seed = {}) {
         row.status = 'paid';
         row.paid_at = new Date().toISOString();
         if (params.p_raw_payload) row.raw_payload = params.p_raw_payload;
+        settleAgencyOnPaidTransaction(state, row);
         return { data: true, error: null };
       }
 
@@ -264,6 +355,236 @@ function makeFakeDb(seed = {}) {
 
   api._state = state;
   return api;
+}
+
+/**
+ * In-memory twin of public.agency_on_transaction (migration 20261129):
+ * books 'first' commission on initial referred purchase and 'renewal'
+ * commission on subsequent renewals for that child device.
+ */
+function settleAgencyOnPaidTransaction(state, tx) {
+  if (state.agency_commissions.some((c) => c.transaction_ref === tx.transaction_ref)) {
+    return;
+  }
+
+  let ref = state.agency_referrals.find((r) => r.transaction_ref === tx.transaction_ref);
+  if (ref) {
+    if (ref.status === 'reserved') {
+      ref.status = 'settled';
+      ref.paid_amount = tx.amount;
+      ref.settled_at = new Date().toISOString();
+    }
+  } else if (tx.child_device_id) {
+    ref = state.agency_referrals.find(
+      (r) => r.child_device_id === tx.child_device_id && r.status === 'settled',
+    );
+  }
+  if (!ref || ref.status !== 'settled') return;
+
+  const agency = state.agencies.find((a) => a.id === ref.agency_id);
+  if (!agency) return;
+
+  const hasPriorCommission = Boolean(
+    tx.child_device_id
+    && state.agency_commissions.some(
+      (c) => c.child_device_id === tx.child_device_id
+        && c.status !== 'void'
+        && c.transaction_ref !== tx.transaction_ref,
+    ),
+  );
+  const tier = hasPriorCommission ? 'renewal' : 'first';
+  if (tier === 'renewal' && agency.renewal_commission_enabled === false) return;
+
+  const plan = tx.plan_id ? state.plans.find((p) => p.id === tx.plan_id) : null;
+  const dispCurrency = tx.display_currency || 'IDR';
+  const dispAmount = tx.display_amount ?? tx.amount;
+
+  let override = null;
+  if (plan && plan.duration_months != null) {
+    override = (state.agency_rate_overrides || []).find(
+      (o) => o.agency_id === agency.id
+        && o.currency === dispCurrency
+        && o.duration_months === plan.duration_months,
+    );
+  }
+  if (!override) {
+    override = (state.agency_rate_overrides || []).find(
+      (o) => o.agency_id === agency.id
+        && o.currency === dispCurrency
+        && (o.duration_months === null || o.duration_months === undefined),
+    );
+  }
+
+  let kind;
+  let val;
+  let fx = 1;
+  if (override) {
+    kind = tier === 'renewal' ? override.renewal_kind : override.first_kind;
+    val = Number(tier === 'renewal' ? override.renewal_value : override.first_value);
+    fx = Number(tx.fx_rate_to_idr) > 0 ? Number(tx.fx_rate_to_idr) : 1;
+  } else {
+    kind = tier === 'renewal'
+      ? (agency.renewal_commission_kind || 'percent')
+      : (agency.commission_kind || 'percent');
+    val = Number(
+      tier === 'renewal'
+        ? (agency.renewal_commission_value ?? 5)
+        : (agency.commission_value ?? 10),
+    );
+    const agencyCurrency = agency.currency || 'IDR';
+    if (agencyCurrency === 'IDR') {
+      fx = 1;
+    } else if (agencyCurrency === dispCurrency && Number(tx.fx_rate_to_idr) > 0) {
+      fx = Number(tx.fx_rate_to_idr);
+    } else {
+      const cfg = (state.currency_configs || []).find((c) => c.currency === agencyCurrency);
+      fx = cfg && Number(cfg.qris_rate_to_idr) > 0 ? Number(cfg.qris_rate_to_idr) : 1;
+    }
+  }
+
+  if (!Number.isFinite(val) || val <= 0) return;
+
+  const base = kind === 'percent'
+    ? Math.round(Number(tx.amount) * val) / 100
+    : Math.min(Math.round(val * fx * 100) / 100, Number(tx.amount));
+  if (base <= 0) return;
+
+  state.agency_commissions.push({
+    id: crypto.randomUUID(),
+    agency_id: agency.id,
+    referral_id: ref.id || null,
+    discount_code_id: ref.code_id || ref.discount_code_id || null,
+    transaction_ref: tx.transaction_ref,
+    child_device_id: tx.child_device_id,
+    plan_id: tx.plan_id,
+    gross_amount: ref.original_amount ?? tx.amount,
+    discount_amount: ref.transaction_ref === tx.transaction_ref ? (ref.discount_amount ?? 0) : 0,
+    paid_amount: tx.amount,
+    commission_kind: kind,
+    commission_rate: val,
+    commission_amount: base,
+    commission_tier: tier,
+    display_currency: dispCurrency,
+    display_paid_amount: dispAmount,
+    status: (agency.hold_days ?? 0) === 0 ? 'eligible' : 'pending',
+    created_at: new Date().toISOString(),
+  });
+}
+
+/**
+ * In-memory twin of public.discount_evaluate (migration 20261028). Mirrors the
+ * reason codes the checkout page localizes, including the money floor of 1.
+ */
+function evaluateDiscount(state, { p_code, p_plan_id, p_device_id }) {
+  const norm = String(p_code || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,32}$/.test(norm)) return { ok: false, reason: 'INVALID' };
+  const plan = (state.plans || []).find((p) => p.id === p_plan_id && p.is_active);
+  if (!plan) return { ok: false, reason: 'PLAN_NOT_FOUND' };
+  const code = (state.discount_codes || []).find((c) => c.code === norm);
+  if (!code) return { ok: false, reason: 'INVALID' };
+  const now = Date.now();
+  if (!code.is_active) return { ok: false, reason: 'INACTIVE' };
+  if (code.starts_at && Date.parse(code.starts_at) > now) return { ok: false, reason: 'NOT_STARTED' };
+  if (code.ends_at && Date.parse(code.ends_at) <= now) return { ok: false, reason: 'EXPIRED' };
+  const currency = plan.currency || 'IDR';
+  if ((code.currency || 'IDR') !== currency) return { ok: false, reason: 'CURRENCY' };
+  if (Number(plan.price) < Number(code.min_amount || 0)) return { ok: false, reason: 'MIN_AMOUNT' };
+  if (code.max_redemptions != null && (code.redemption_count || 0) >= code.max_redemptions) {
+    return { ok: false, reason: 'EXHAUSTED' };
+  }
+  if (p_device_id) {
+    const used = (state.discount_redemptions || []).filter(
+      (r) => r.code_id === code.id && r.child_device_id === p_device_id && r.status !== 'released',
+    ).length;
+    if (used >= (code.per_device_limit ?? 1)) return { ok: false, reason: 'DEVICE_LIMIT' };
+  }
+  let disc = code.kind === 'percent' ? Math.round(Number(plan.price) * code.value) / 100 : Number(code.value);
+  if (code.max_discount != null) disc = Math.min(disc, Number(code.max_discount));
+  disc = Math.min(disc, Number(plan.price));
+  let finalAmount = Number(plan.price) - disc;
+  if (finalAmount < 1) {
+    finalAmount = 1;
+    disc = Math.max(Number(plan.price) - 1, 0);
+  }
+  return {
+    ok: true,
+    reason: null,
+    code_id: code.id,
+    code: code.code,
+    kind: code.kind,
+    value: code.value,
+    currency,
+    original_amount: Number(plan.price),
+    discount_amount: disc,
+    final_amount: finalAmount,
+  };
+}
+
+/**
+ * In-memory twin of public.agency_evaluate (migration 20261029). Mirrors the
+ * eligibility gates in the same order as the SQL so tests exercise the real
+ * reason codes: agency status → plan → blocklist → first purchase → live claim
+ * → quota → discount toggle → money floor of 1.
+ */
+function evaluateAgency(state, { p_code, p_plan_id, p_device_id }) {
+  const norm = String(p_code || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,32}$/.test(norm)) return { ok: false, reason: 'INVALID' };
+  const code = (state.discount_codes || []).find((c) => c.code === norm);
+  if (!code || !code.agency_id) return { ok: false, reason: 'INVALID' };
+  const agency = (state.agencies || []).find((a) => a.id === code.agency_id);
+  if (!agency) return { ok: false, reason: 'INVALID' };
+  if (agency.status !== 'active') return { ok: false, reason: 'AGENCY_INACTIVE' };
+  const now = Date.now();
+  if (agency.started_at && Date.parse(agency.started_at) > now) return { ok: false, reason: 'NOT_STARTED' };
+  if (agency.ends_at && Date.parse(agency.ends_at) <= now) return { ok: false, reason: 'EXPIRED' };
+  const plan = (state.plans || []).find((p) => p.id === p_plan_id && p.is_active);
+  if (!plan) return { ok: false, reason: 'PLAN' };
+  if ((code.currency || 'IDR') !== (plan.currency || 'IDR')) return { ok: false, reason: 'CURRENCY' };
+  if (p_device_id) {
+    const blocked = (state.agency_device_blocks || []).some(
+      (b) => b.agency_id === agency.id && b.child_device_id === p_device_id,
+    );
+    if (blocked) return { ok: false, reason: 'SELF_REFERRAL' };
+    const paid = (state.transactions || []).some(
+      (t) => t.child_device_id === p_device_id && t.status === 'paid',
+    );
+    if (paid) return { ok: false, reason: 'NOT_FIRST_PURCHASE' };
+    const live = (state.agency_referrals || []).some(
+      (r) => r.child_device_id === p_device_id && ['reserved', 'settled'].includes(r.status),
+    );
+    if (live) return { ok: false, reason: 'DEVICE_LIMIT' };
+  }
+  if (agency.max_referrals != null) {
+    const used = (state.agency_referrals || []).filter(
+      (r) => r.agency_id === agency.id && ['reserved', 'settled'].includes(r.status),
+    ).length;
+    if (used >= agency.max_referrals) return { ok: false, reason: 'EXHAUSTED' };
+  }
+  let disc = 0;
+  if (agency.discount_enabled) {
+    disc = agency.discount_kind === 'percent'
+      ? Math.round(Number(plan.price) * Number(agency.discount_value)) / 100
+      : Number(agency.discount_value);
+    if (agency.discount_max != null) disc = Math.min(disc, Number(agency.discount_max));
+    disc = Math.min(disc, Number(plan.price));
+  }
+  let finalAmount = Number(plan.price) - disc;
+  if (finalAmount < 1) {
+    finalAmount = 1;
+    disc = Math.max(Number(plan.price) - 1, 0);
+  }
+  return {
+    ok: true,
+    reason: null,
+    agency_id: agency.id,
+    agency_name: agency.name,
+    code_id: code.id,
+    code: code.code,
+    original_amount: Number(plan.price),
+    discount_amount: disc,
+    final_amount: finalAmount,
+    discount_enabled: Boolean(agency.discount_enabled),
+  };
 }
 
 module.exports = { makeFakeDb, clone };

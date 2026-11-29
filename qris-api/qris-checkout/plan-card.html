@@ -1,20 +1,19 @@
-<!--
-  plan-card.html — one plan card + its order button (GET /pay/:token/plan/:planId).
-  Rendered once per active plan by src/routes/web.js.
--->
-<div class="card" style="margin-bottom:0">
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+<div class="card">
+  <div class="row">
     <div>
       <div class="plan-name">{{name}}</div>
-      <div class="plan-desc">{{monthsLine}}{{descSuffix}}</div>
+      <div class="plan-sub">{{monthsLine}}{{descSuffix}}</div>
     </div>
-    <div style="text-align:right;flex:none">
+    <div class="price-col">
+      {{{priceWas}}}
       <div class="price">{{price}}</div>
-      <div class="permo">{{perMonth}}{{perMonthSuffix}}</div>
+      <div class="per">{{perMonth}}{{perMonthSuffix}}</div>
     </div>
   </div>
+  {{{qrisIdrNote}}}
+  <form method="get" action="{{action}}">
+    <input type="hidden" name="provider" value="{{provider}}">
+    {{{codeInput}}}
+    <button class="btn" type="submit">{{buttonLabel}}</button>
+  </form>
 </div>
-<form method="get" action="{{action}}">
-  <input type="hidden" name="provider" value="{{provider}}">
-  <button class="btn" type="submit">{{buttonLabel}}</button>
-</form>

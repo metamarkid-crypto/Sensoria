@@ -148,14 +148,31 @@ const replayCloudOp = async (op: string, payload: any): Promise<'done' | 'retry'
       return error ? 'retry' : 'done';
     }
     case 'custom_words.delete': {
-      // Deleting a user card while offline: replay is idempotent (a missing row
-      // is a success), and the device scope keeps a tampered payload from
-      // touching another child's library.
       let query = supabase.from('custom_words').delete().eq('id', payload.id);
       if (payload.child_device_id) {
         query = query.eq('child_device_id', payload.child_device_id);
       }
       const { error } = await query;
+      if (error?.code === '42501') return 'drop';
+      return error ? 'retry' : 'done';
+    }
+    case 'subscriptions.ensure_trial': {
+      if (!payload?.child_device_id) return 'drop';
+      const { data: existing, error: selErr } = await supabase
+        .from('subscriptions')
+        .select('id')
+        .eq('child_device_id', payload.child_device_id)
+        .maybeSingle();
+      if (selErr) return 'retry';
+      if (existing) return 'done';
+      const { error } = await supabase.from('subscriptions').insert({
+        child_device_id: payload.child_device_id,
+        plan_id: null,
+        status: 'trial',
+        starts_at: payload.starts_at,
+        trial_ends_at: payload.trial_ends_at,
+        expires_at: payload.expires_at,
+      });
       return error ? 'retry' : 'done';
     }
     case 'devices.upsert': {

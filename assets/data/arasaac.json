@@ -2338,5 +2338,473 @@
     "word_ms": "Sama Dengan",
     "imageUrl": "https://static.arasaac.org/pictograms/3222/3222_300.png",
     "categoryId": "number"
+  },
+  {
+    "id": "261",
+    "word_id": "Apa",
+    "word_en": "What",
+    "word_zh": "什么",
+    "word_ms": "Apa",
+    "imageUrl": "https://static.arasaac.org/pictograms/22620/22620_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "262",
+    "word_id": "Siapa",
+    "word_en": "Who",
+    "word_zh": "谁",
+    "word_ms": "Siapa",
+    "imageUrl": "https://static.arasaac.org/pictograms/22621/22621_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "263",
+    "word_id": "Di Mana",
+    "word_en": "Where",
+    "word_zh": "在哪里",
+    "word_ms": "Di Mana",
+    "imageUrl": "https://static.arasaac.org/pictograms/22622/22622_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "264",
+    "word_id": "Berapa",
+    "word_en": "How Many",
+    "word_zh": "多少",
+    "word_ms": "Berapa",
+    "imageUrl": "https://static.arasaac.org/pictograms/22623/22623_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "265",
+    "word_id": "Bagaimana",
+    "word_en": "How",
+    "word_zh": "怎么",
+    "word_ms": "Bagaimana",
+    "imageUrl": "https://static.arasaac.org/pictograms/22624/22624_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "266",
+    "word_id": "Mengapa",
+    "word_en": "Why",
+    "word_zh": "为什么",
+    "word_ms": "Mengapa",
+    "imageUrl": "https://static.arasaac.org/pictograms/22625/22625_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "267",
+    "word_id": "Ke Mana",
+    "word_en": "Where To",
+    "word_zh": "去哪里",
+    "word_ms": "Ke Mana",
+    "imageUrl": "https://static.arasaac.org/pictograms/22626/22626_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "268",
+    "word_id": "Dari Mana",
+    "word_en": "Where From",
+    "word_zh": "从哪里",
+    "word_ms": "Dari Mana",
+    "imageUrl": "https://static.arasaac.org/pictograms/22627/22627_300.png",
+    "categoryId": "question"
+  },
+  {
+    "id": "269",
+    "word_id": "Ber-",
+    "word_en": "Ber-",
+    "word_zh": "前缀 Ber-",
+    "word_ms": "Ber-",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/ber-.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "270",
+    "word_id": "Mem-",
+    "word_en": "Mem-",
+    "word_zh": "前缀 Mem-",
+    "word_ms": "Mem-",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/mem-.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "271",
+    "word_id": "Me-",
+    "word_en": "Me-",
+    "word_zh": "前缀 Me-",
+    "word_ms": "Me-",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/me-.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "272",
+    "word_id": "Ter-",
+    "word_en": "Ter-",
+    "word_zh": "前缀 Ter-",
+    "word_ms": "Ter-",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/ter-.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "273",
+    "word_id": "Di-",
+    "word_en": "Di-",
+    "word_zh": "前缀 Di-",
+    "word_ms": "Di-",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/di-.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "274",
+    "word_id": "Ke-",
+    "word_en": "Ke-",
+    "word_zh": "前缀 Ke-",
+    "word_ms": "Ke-",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/ke-.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "275",
+    "word_id": "Pe-",
+    "word_en": "Pe-",
+    "word_zh": "前缀 Pe-",
+    "word_ms": "Pe-",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/pe-.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "276",
+    "word_id": "-kan",
+    "word_en": "-kan",
+    "word_zh": "后缀 -kan",
+    "word_ms": "-kan",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/-kan.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "277",
+    "word_id": "-an",
+    "word_en": "-an",
+    "word_zh": "后缀 -an",
+    "word_ms": "-an",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/-an.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "278",
+    "word_id": "-i",
+    "word_en": "-i",
+    "word_zh": "后缀 -i",
+    "word_ms": "-i",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/-i.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "279",
+    "word_id": "-nya",
+    "word_en": "-nya",
+    "word_zh": "后缀 -nya",
+    "word_ms": "-nya",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/-nya.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "280",
+    "word_id": "Kali",
+    "word_en": "Times",
+    "word_zh": "乘",
+    "word_ms": "Darab",
+    "imageUrl": "https://static.arasaac.org/pictograms/3219/3219_300.png",
+    "categoryId": "number"
+  },
+  {
+    "id": "281",
+    "word_id": "Bagi",
+    "word_en": "Divide",
+    "word_zh": "除",
+    "word_ms": "Bahagi",
+    "imageUrl": "https://static.arasaac.org/pictograms/3217/3217_300.png",
+    "categoryId": "number"
+  },
+  {
+    "id": "282",
+    "word_id": "Dan",
+    "word_en": "And",
+    "word_zh": "和",
+    "word_ms": "Dan",
+    "imageUrl": "https://static.arasaac.org/pictograms/22628/22628_300.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "283",
+    "word_id": "Atau",
+    "word_en": "Or",
+    "word_zh": "或者",
+    "word_ms": "Atau",
+    "imageUrl": "https://static.arasaac.org/pictograms/22629/22629_300.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "284",
+    "word_id": "Seratus",
+    "word_en": "One Hundred",
+    "word_zh": "一百",
+    "word_ms": "Seratus",
+    "imageUrl": "https://static.arasaac.org/pictograms/22630/22630_300.png",
+    "categoryId": "number"
+  },
+  {
+    "id": "285",
+    "word_id": "Seribu",
+    "word_en": "One Thousand",
+    "word_zh": "一千",
+    "word_ms": "Seribu",
+    "imageUrl": "https://static.arasaac.org/pictograms/22631/22631_300.png",
+    "categoryId": "number"
+  },
+  {
+    "id": "286",
+    "word_id": "Pipis",
+    "word_en": "Pee",
+    "word_zh": "小便",
+    "word_ms": "Kencing",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/pipis.png",
+    "categoryId": "body"
+  },
+  {
+    "id": "287",
+    "word_id": "BAB",
+    "word_en": "Poop",
+    "word_zh": "大便",
+    "word_ms": "Berak",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/bab.png",
+    "categoryId": "body"
+  },
+  {
+    "id": "288",
+    "word_id": "Peluk",
+    "word_en": "Hug",
+    "word_zh": "拥抱",
+    "word_ms": "Peluk",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/peluk.png",
+    "categoryId": "social"
+  },
+  {
+    "id": "289",
+    "word_id": "Pusing",
+    "word_en": "Dizzy",
+    "word_zh": "头晕",
+    "word_ms": "Pening",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/pusing.png",
+    "categoryId": "emotion"
+  },
+  {
+    "id": "290",
+    "word_id": "Gatal",
+    "word_en": "Itchy",
+    "word_zh": "痒",
+    "word_ms": "Gatal",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/gatal.png",
+    "categoryId": "body"
+  },
+  {
+    "id": "291",
+    "word_id": "Dia",
+    "word_en": "He / She",
+    "word_zh": "他/她",
+    "word_ms": "Dia",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/dia.png",
+    "categoryId": "pronoun"
+  },
+  {
+    "id": "292",
+    "word_id": "Bisa",
+    "word_en": "Can",
+    "word_zh": "可以",
+    "word_ms": "Boleh",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/bisa.png",
+    "categoryId": "verb"
+  },
+  {
+    "id": "293",
+    "word_id": "Sudah",
+    "word_en": "Already",
+    "word_zh": "已经",
+    "word_ms": "Sudah",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/sudah.png",
+    "categoryId": "time"
+  },
+  {
+    "id": "294",
+    "word_id": "Belum",
+    "word_en": "Not Yet",
+    "word_zh": "还没",
+    "word_ms": "Belum",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/belum.png",
+    "categoryId": "time"
+  },
+  {
+    "id": "295",
+    "word_id": "Ada",
+    "word_en": "There Is",
+    "word_zh": "有",
+    "word_ms": "Ada",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/ada.png",
+    "categoryId": "verb"
+  },
+  {
+    "id": "296",
+    "word_id": "Punya",
+    "word_en": "Have",
+    "word_zh": "拥有",
+    "word_ms": "Punya",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/punya.png",
+    "categoryId": "verb"
+  },
+  {
+    "id": "297",
+    "word_id": "Ambil",
+    "word_en": "Take",
+    "word_zh": "拿",
+    "word_ms": "Ambil",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/ambil.png",
+    "categoryId": "verb"
+  },
+  {
+    "id": "298",
+    "word_id": "Di",
+    "word_en": "At / In",
+    "word_zh": "在",
+    "word_ms": "Di",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/di.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "299",
+    "word_id": "Ke",
+    "word_en": "To",
+    "word_zh": "去",
+    "word_ms": "Ke",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/ke.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "300",
+    "word_id": "Dari",
+    "word_en": "From",
+    "word_zh": "从",
+    "word_ms": "Dari",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/dari.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "301",
+    "word_id": "Atas",
+    "word_en": "Up / On",
+    "word_zh": "上面",
+    "word_ms": "Atas",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/atas.png",
+    "categoryId": "place"
+  },
+  {
+    "id": "302",
+    "word_id": "Bawah",
+    "word_en": "Down / Under",
+    "word_zh": "下面",
+    "word_ms": "Bawah",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/bawah.png",
+    "categoryId": "place"
+  },
+  {
+    "id": "303",
+    "word_id": "Dalam",
+    "word_en": "Inside",
+    "word_zh": "里面",
+    "word_ms": "Dalam",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/dalam.png",
+    "categoryId": "place"
+  },
+  {
+    "id": "304",
+    "word_id": "Luar",
+    "word_en": "Outside",
+    "word_zh": "外面",
+    "word_ms": "Luar",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/luar.png",
+    "categoryId": "place"
+  },
+  {
+    "id": "305",
+    "word_id": "Sini",
+    "word_en": "Here",
+    "word_zh": "这里",
+    "word_ms": "Sini",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/sini.png",
+    "categoryId": "place"
+  },
+  {
+    "id": "306",
+    "word_id": "Sana",
+    "word_en": "There",
+    "word_zh": "那里",
+    "word_ms": "Sana",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/sana.png",
+    "categoryId": "place"
+  },
+  {
+    "id": "307",
+    "word_id": "Karena",
+    "word_en": "Because",
+    "word_zh": "因为",
+    "word_ms": "Kerana",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/karena.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "308",
+    "word_id": "Tapi",
+    "word_en": "But",
+    "word_zh": "但是",
+    "word_ms": "Tetapi",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/tapi.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "309",
+    "word_id": "Dengan",
+    "word_en": "With",
+    "word_zh": "和/用",
+    "word_ms": "Dengan",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/dengan.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "310",
+    "word_id": "Untuk",
+    "word_en": "For",
+    "word_zh": "为了",
+    "word_ms": "Untuk",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/untuk.png",
+    "categoryId": "grammar"
+  },
+  {
+    "id": "311",
+    "word_id": "Banyak",
+    "word_en": "Many",
+    "word_zh": "很多",
+    "word_ms": "Banyak",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/banyak.png",
+    "categoryId": "number"
+  },
+  {
+    "id": "312",
+    "word_id": "Sedikit",
+    "word_en": "A Little",
+    "word_zh": "一点点",
+    "word_ms": "Sedikit",
+    "imageUrl": "https://aacsensoria.id/assets/kamus/sedikit.png",
+    "categoryId": "number"
   }
 ]

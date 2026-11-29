@@ -105,6 +105,8 @@ export const zh: Record<TranslationKey, string> = {
   'aac.catAnimal': '动物',
   'aac.catClothing': '衣服',
   'aac.catColor': '颜色',
+  'aac.catQuestion': '疑问词',
+  'aac.catGrammar': '词缀',
   'aac.softLock': '请爸爸妈妈在他们的手机上重新激活！',
   'aac.wordOptionsTitle': '词语设置',
   'aac.optionVoice': '更改 / 刷新声音',
@@ -205,6 +207,7 @@ export const zh: Record<TranslationKey, string> = {
   'paywall.browserReopen': '重新打开支付页面',
   'paywall.toastBrowserFailedTitle': '浏览器不可用',
   'paywall.toastBrowserFailed': '无法打开支付页面。请确认设备已安装浏览器。',
+  'paywall.toastExpiredDesc': '支付会话已过期，请发起新的交易。',
 
   // ── Parent Strict Lock ────────────────────────────────────────────────────
   'lock.offlineTitle': '连接已断开',

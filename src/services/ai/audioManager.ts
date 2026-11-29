@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Speech from 'expo-speech';
-import { createAudioPlayer } from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { localAudioMap } from '../../assets/audioMap';
 import { useAACStore } from '../../store/useAACStore';
 import { recordAudioAccess, getLRUAudioFiles, removeAudioMetadata } from '../db/sqlite';
@@ -8,6 +8,24 @@ import { logger } from '../../utils/logger';
 
 const CACHE_DIR = FileSystem.cacheDirectory + 'fish_audio/';
 const MAX_CACHE_SIZE_MB = parseInt(process.env.EXPO_PUBLIC_MAX_AUDIO_CACHE_MB || '50', 10);
+
+// Configure playback audio session independently from notification setup so
+// tapping AAC cards or "Bicara" ALWAYS produces audio even when notification
+// permissions are denied or the device ringer is in silent/vibrate mode.
+let audioModeReady = false;
+const ensurePlaybackAudioMode = async () => {
+  if (audioModeReady) return;
+  try {
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'duckOthers',
+    });
+    audioModeReady = true;
+  } catch {
+    // Non-fatal: playback still proceeds with OS default audio mode.
+  }
+};
 
 // Explicit TTS locale targets for the offline System TTS fallback tier.
 // id → id-ID, en → en-US, zh → zh-CN, ms → ms-MY.
@@ -47,7 +65,8 @@ const MALE_ROLE_KEYWORDS = ['ayah', 'papa', 'papi', 'abi', 'bapak', 'kakek', 'pa
 // cleanly pause/replace the previous clip instead of leaking or overlapping.
 let activePlayer: ReturnType<typeof createAudioPlayer> | null = null;
 
-const playWithManagedPlayer = (source: any, volume: number) => {
+const playWithManagedPlayer = async (source: any, volume: number) => {
+  await ensurePlaybackAudioMode();
   if (activePlayer) {
     try {
       activePlayer.pause();
@@ -221,7 +240,7 @@ export const playTTS = async (text: string, language: 'id' | 'en' | 'zh' | 'ms',
   const localAsset = resolveLocalAudio(text, language, role);
   if (localAsset) {
     try {
-      playWithManagedPlayer(localAsset, store.volume);
+      await playWithManagedPlayer(localAsset, store.volume);
       return;
     } catch (e) {
       console.log('Local asset playback failed, falling back to TTS:', e);
@@ -305,7 +324,7 @@ export const playTTS = async (text: string, language: 'id' | 'en' | 'zh' | 'ms',
         }
 
       // Play cached/downloaded file (volume applied at playback, not baked into the cached file)
-      playWithManagedPlayer(fileUri, store.volume);
+      await playWithManagedPlayer(fileUri, store.volume);
       return;
 
     } catch (error) {

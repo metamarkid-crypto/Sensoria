@@ -36,6 +36,20 @@ Notifications.setNotificationHandler({
 let setupDone = false;
 
 /**
+ * Cek status izin notifikasi OS TANPA memunculkan dialog prompt.
+ * Dipakai untuk membungkam suara/banner notifikasi pesan masuk bila izin OS
+ * tidak aktif, tanpa pernah memengaruhi suara tombol AAC di audioManager.
+ */
+export const hasNotificationPermission = async (): Promise<boolean> => {
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    return status === 'granted';
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Izin POST_NOTIFICATIONS (Android 13+) / alert (iOS).
  * Idempotent: tidak memunculkan dialog bila sudah pernah dijawab.
  */
@@ -78,7 +92,11 @@ export const ensureNotificationSetup = async (): Promise<void> => {
   setupDone = true;
   try {
     // Tanpa ini, TTS ikut dibungkam begitu app tidak lagi foreground.
-    await setAudioModeAsync({ shouldPlayInBackground: true });
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'duckOthers',
+    });
   } catch (e) {
     console.warn('[Notif] audio mode gagal:', e);
   }
@@ -123,9 +141,11 @@ export const alertIncomingMessage = async (
   childReceiver: boolean,
 ) => {
   const state = useAACStore.getState();
+  const osPermissionGranted = await hasNotificationPermission();
   const plan = planIncomingAlert({
     appActive: AppState.currentState === 'active',
     notificationsEnabled: state.notificationsEnabled,
+    osPermissionGranted,
     childReceiver,
     visualRepliesEnabled: state.visualRepliesEnabled,
   });

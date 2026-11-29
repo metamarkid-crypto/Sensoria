@@ -198,22 +198,22 @@ check('resolveVisualReply: Malay "Tunggu sekejap"', replyAssetsMod.resolveVisual
 check('resolveVisualReply: Malay "Tak Boleh" (safety-first negation wins)', replyAssetsMod.resolveVisualReply('Tak Boleh'), 'tidak');
 check('resolveVisualReply + getVisualReplyImage: custom text → default asset', replyAssetsMod.getVisualReplyImage(replyAssetsMod.resolveVisualReply('Ayah sedang rapat')), 'ASSET_DEFAULT');
 
-// ── 7. AAC Dictionary Seed & Local Image / Audio Integrity (All 260 Cards) ───
+// ── 7. AAC Dictionary Seed & Local Image / Audio Integrity (All 312 Cards) ───
 import { existsSync } from 'node:fs';
 
 const arasaacWords = JSON.parse(readFileSync(join(ROOT, 'assets/data/arasaac.json'), 'utf8'));
-check('arasaac.json: exact 260 cards', arasaacWords.length, 260);
+check('arasaac.json: exact 312 cards', arasaacWords.length, 312);
 
 const ids = arasaacWords.map((w) => w.id);
 const uniqueIds = new Set(ids);
-check('arasaac.json: all 260 IDs unique & contiguous 1..260', {
+check('arasaac.json: all 312 IDs unique & contiguous 1..312', {
   uniqueCount: uniqueIds.size,
   firstId: ids[0],
   lastId: ids[ids.length - 1],
 }, {
-  uniqueCount: 260,
+  uniqueCount: 312,
   firstId: '1',
-  lastId: '260',
+  lastId: '312',
 });
 
 const wordIds = arasaacWords.map((w) => w.word_id);
@@ -262,8 +262,8 @@ for (const w of arasaacWords) {
   if (!resolveImageKey(w.word_id, 'Boy')) unmappedWordsBoy.push(`${w.id}:${w.word_id}`);
   if (!resolveImageKey(w.word_id, 'Girl')) unmappedWordsGirl.push(`${w.id}:${w.word_id}`);
 }
-check('getLocalImage: 100% of 260 cards resolve local PNG for Boy', unmappedWordsBoy, []);
-check('getLocalImage: 100% of 260 cards resolve local PNG for Girl', unmappedWordsGirl, []);
+check('getLocalImage: 100% of 312 cards resolve local PNG for Boy', unmappedWordsBoy, []);
+check('getLocalImage: 100% of 312 cards resolve local PNG for Girl', unmappedWordsGirl, []);
 
 // Verify specific revised & newly added cards
 const byId = Object.fromEntries(arasaacWords.map((w) => [w.id, w]));
@@ -303,9 +303,10 @@ check('Revised card id 138 (Jalan - Place) vs id 208 (Berjalan - Verb)', {
   id208AudioWanita: true,
 });
 
+const batch245 = arasaacWords.filter((w) => Number(w.id) >= 245 && Number(w.id) <= 260);
 check('New cards 245..260 (11-19, Puluh/Ratus/Ribu/Juta, Tambah/Kurang/Sama Dengan)', {
-  countNew: arasaacWords.filter((w) => Number(w.id) >= 245).length,
-  allNumberCategory: arasaacWords.filter((w) => Number(w.id) >= 245).every((w) => w.categoryId === 'number'),
+  countNew: batch245.length,
+  allNumberCategory: batch245.every((w) => w.categoryId === 'number'),
   id245: byId['245']?.word_id,
   id253: byId['253']?.word_id,
   id254: byId['254']?.word_id,
@@ -328,6 +329,52 @@ check('New cards 245..260 (11-19, Puluh/Ratus/Ribu/Juta, Tambah/Kurang/Sama Deng
   id259: 'Kurang',
   id260: 'Sama Dengan',
 });
+
+const batch261 = arasaacWords.filter((w) => Number(w.id) >= 261 && Number(w.id) <= 285);
+check('New cards 261..285 (Kata Tanya, Imbuhan, Simbol ×/÷, Dan/Atau, Seratus/Seribu)', {
+  countNew: batch261.length,
+  allHaveAudioPria: batch261.every((w) => audioKeySet.has(`${w.word_id}_pria`)),
+  allHaveAudioWanita: batch261.every((w) => audioKeySet.has(`${w.word_id}_wanita`)),
+  id261GirlImg: resolveImageKey(byId['261']?.word_id, 'Girl'),
+  id268BoyImg: resolveImageKey(byId['268']?.word_id, 'Boy'),
+  id269Img: resolveImageKey(byId['269']?.word_id, 'Girl'),
+  id279Img: resolveImageKey(byId['279']?.word_id, 'Boy'),
+  id280Img: resolveImageKey(byId['280']?.word_id, 'Boy'),
+  id285Img: resolveImageKey(byId['285']?.word_id, 'Girl'),
+}, {
+  countNew: 25,
+  allHaveAudioPria: true,
+  allHaveAudioWanita: true,
+  id261GirlImg: 'wanita_apa.png',
+  id268BoyImg: 'pria_dari_mana.png',
+  id269Img: 'umum_ber-.png',
+  id279Img: 'umum_-nya.png',
+  id280Img: 'umum_kali.png',
+  id285Img: 'umum_seribu.png',
+});
+
+const seedImageKeyMod = loadTsModule('src/assets/seedImageKey.ts', {
+  '../../assets/data/arasaac.json': arasaacWords,
+  './imageMap': { getLocalImage: (fn, g) => `LOCAL:${g || 'umum'}:${fn}` },
+});
+check('seedImageKey: renaming built-in card id 1 ("Saya" -> "Aku") keeps local saya.png',
+  seedImageKeyMod.resolveCardImageSource({
+    id: '1',
+    word_id: 'Aku',
+    imageUrl: 'https://static.arasaac.org/pictograms/6632/6632_300.png',
+    isCustom: false,
+  }, 'girl'),
+  'LOCAL:girl:saya.png',
+);
+check('seedImageKey: user-picked local photo on built-in card takes priority',
+  seedImageKeyMod.resolveCardImageSource({
+    id: '1',
+    word_id: 'Aku',
+    imageUrl: 'file:///storage/emulated/0/custom_aku.jpg',
+    isCustom: false,
+  }, 'girl'),
+  { uri: 'file:///storage/emulated/0/custom_aku.jpg' },
+);
 
 // ── 8. AboutScreen Social Media Links Verification ───────────────────────────
 const aboutSrc = readFileSync(join(ROOT, 'src/screens/AboutScreen.tsx'), 'utf8');

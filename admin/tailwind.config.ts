@@ -1,31 +1,62 @@
 import type { Config } from "tailwindcss";
 
 /**
- * Design tokens matched to aacsensoria.id:
- *  • Deep Slate surfaces  #0F172A (bg) / #1E293B (card)
- *  • Teal accent          #0D9488 / #14B8A6
- *  • Glassmorphism        translucent cards + blur + hairline borders
+ * Design tokens matched strictly to Admin Template (Light theme only):
+ *  • Warm cream canvas   #F4EEE8 / #EFE7DF
+ *  • White surfaces      #FFFFFF / #F7F8FA
+ *  • Violet accent       #7C5AE8 / #6B46DC / #F0EBFE
+ *  • High-contrast ink   #1E2230 / #666D7B / #8D95A3
  */
 const config: Config = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["var(--font-ui)", "'Plus Jakarta Sans'", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "'Poppins'", "'Plus Jakarta Sans'", "sans-serif"],
+      },
       colors: {
+        cream: {
+          DEFAULT: "#F4EEE8",
+          2: "#EFE7DF",
+        },
+        surface: {
+          DEFAULT: "#FFFFFF",
+          2: "#F7F8FA",
+        },
         ink: {
-          DEFAULT: "#0F172A", // page background
-          soft: "#16203A",
-          card: "#1E293B",
-          line: "rgba(148, 163, 184, 0.14)",
+          DEFAULT: "#1E2230",
+          2: "#666D7B",
+          3: "#8D95A3",
+          soft: "#3A4152",
+          card: "#FFFFFF",
+          line: "#EFE9E3",
+        },
+        primary: {
+          DEFAULT: "#7C5AE8",
+          deep: "#6B46DC",
+          light: "#A78BFA",
+          soft: "#F0EBFE",
+          line: "#DCCFFB",
         },
         teal: {
-          DEFAULT: "#14B8A6",
-          deep: "#0D9488",
-          soft: "rgba(20, 184, 166, 0.12)",
+          DEFAULT: "#7C5AE8",
+          deep: "#6B46DC",
+          soft: "#F0EBFE",
         },
-        muted: "#94A3B8",
+        muted: "#666D7B",
       },
       boxShadow: {
-        glass: "0 8px 32px rgba(2, 6, 23, 0.55)",
+        glass: "0 6px 18px rgba(31, 36, 48, 0.05), 0 1px 2px rgba(31, 36, 48, 0.03)",
+        panel: "0 12px 32px rgba(31, 36, 48, 0.06)",
+        nav: "0 10px 20px rgba(108, 70, 220, 0.30)",
+        pop: "0 16px 40px rgba(31, 36, 48, 0.14)",
+      },
+      borderRadius: {
+        card: "20px",
+        panel: "22px",
+        sidebar: "26px",
+        tile: "14px",
       },
       backdropBlur: { card: "12px" },
     },

@@ -18,10 +18,6 @@ export function osmEmbedUrl(lat: number, lng: number): string {
   return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat.toFixed(6)}%2C${lng.toFixed(6)}`;
 }
 
-export function osmExternalUrl(lat: number, lng: number): string {
-  return `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=17/${lat.toFixed(6)}/${lng.toFixed(6)}`;
-}
-
 export default function DeviceMap({
   lat,
   lng,
@@ -36,7 +32,7 @@ export default function DeviceMap({
       title="Child location map (read-only OpenStreetMap)"
       src={osmEmbedUrl(lat, lng)}
       loading="lazy"
-      className="w-full rounded-xl border border-ink-line"
+      className="w-full rounded-2xl border border-ink-line bg-surface-2 shadow-sm"
       style={{ height }}
     />
   );

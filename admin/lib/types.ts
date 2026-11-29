@@ -31,6 +31,8 @@ export interface FamilyLinkRow {
   created_at: string;
 }
 
+export type SupportedCurrency = "IDR" | "MYR" | "SGD" | "BND" | "USD";
+
 export interface PlanRow {
   id: string;
   name: string;
@@ -41,9 +43,22 @@ export interface PlanRow {
   slot_count: number | null;
   duration_months: number;
   price: number;
+  price_myr?: number | null;
+  price_sgd?: number | null;
+  price_bnd?: number | null;
+  price_usd?: number | null;
   currency: string;
   is_active: boolean;
   created_at: string;
+}
+
+export interface CurrencyConfigRow {
+  currency: SupportedCurrency;
+  label: string;
+  symbol: string;
+  qris_rate_to_idr: number;
+  is_default_fallback: boolean;
+  updated_at: string;
 }
 
 export interface SubscriptionRow {
@@ -83,15 +98,4 @@ export interface AppSettingsRow {
   announcement_active: boolean;
   maintenance_mode: boolean;
   updated_at: string;
-}
-
-export interface CustomWordRow {
-  id: string;
-  child_device_id: string;
-  word_id: string;
-  word_en: string | null;
-  word_zh: string;
-  image_url: string | null;
-  category_id: string;
-  is_favorite: number;
 }

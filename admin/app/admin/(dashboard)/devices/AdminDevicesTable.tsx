@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search, CalendarClock, Ban, Tablets, X, Loader2, Phone } from "lucide-react";
 import clsx from "clsx";
 import type { DeviceListItem, FleetStats } from "@/lib/devices";
+import { Pagination, PagerBar, type QueryParams } from "@/components/TableNav";
 import type { DeviceDossier } from "@/lib/lookup";
 import {
   Card,
@@ -27,16 +28,30 @@ export default function AdminDevicesTable({
   stats,
   dossiers,
   dashboardOwner,
+  canEditEntitlement,
+  total,
+  page,
+  pageSize,
+  params,
 }: {
   items: DeviceListItem[];
   stats: FleetStats;
-  /** Pre-fetched dossiers (50 newest children) — row clicks render instantly. */
+  /** Optional pre-fetched dossiers (defaults empty for fast SSR; fetched on click). */
   dossiers: DeviceDossier[];
   dashboardOwner: boolean;
+  canEditEntitlement?: boolean;
+  /** Matched rows across all pages (server count) — drives the pager. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Current URL filters — the pager re-links with them, not client state. */
+  params: QueryParams;
 }) {
+  const allowEntitlement = canEditEntitlement ?? dashboardOwner;
   const router = useRouter();
-  const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"all" | "Child" | "Parent">("all");
+  const roleFilter =
+    params.role === "Child" || params.role === "Parent" ? params.role : "all";
+  const search = typeof params.q === "string" ? params.q : "";
   const [toast, setToast] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [revokeTarget, setRevokeTarget] = useState<DeviceListItem | null>(null);
@@ -57,20 +72,6 @@ export default function AdminDevicesTable({
     [dossiers],
   );
 
-  const filtered = useMemo(
-    () =>
-      items.filter((i) => {
-        if (roleFilter !== "all" && i.device.role !== roleFilter) return false;
-        if (search) {
-          const q = search.toLowerCase();
-          const hay = `${i.device.id} ${i.profile?.full_name ?? ""} ${i.profile?.nickname ?? ""} ${i.parentLabels.join(" ")} ${i.parentContact?.name ?? ""} ${i.parentContact?.phone ?? ""}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      }),
-    [items, search, roleFilter],
-  );
-
   const showToast = (message: string) => {
     setToast(message);
     setTimeout(() => setToast(null), 5000);
@@ -80,14 +81,16 @@ export default function AdminDevicesTable({
     startTransition(async () => {
       const res = await fn();
       showToast(res.message);
-      router.refresh(); // re-sync server data (list + pre-fetched dossiers)
+      if (selectedId && !dossierById.has(selectedId)) {
+        getDeviceDossierAction(selectedId).then(setFallbackDossier);
+      }
+      router.refresh();
     });
   };
 
   const openDossier = (deviceId: string) => {
     setSelectedId(deviceId);
     setFallbackDossier(dossierById.get(deviceId) ?? null);
-    // Beyond the pre-fetched 50 → fetch via the server action once.
     if (!dossierById.has(deviceId)) {
       setLoadingDossier(true);
       getDeviceDossierAction(deviceId)
@@ -99,12 +102,12 @@ export default function AdminDevicesTable({
     );
   };
 
-  // Prefer the LIVE pre-fetched dossier (refreshed by router.refresh after
-  // actions) and fall back to the action-fetched copy for older rows.
   const selectedDossier = selectedId
     ? dossierById.get(selectedId) ?? fallbackDossier
     : null;
-  const selectedItem = selectedId ? items.find((i) => i.device.id === selectedId) ?? null : null;
+  const selectedItem = selectedId
+    ? items.find((i) => i.device.id === selectedId) ?? null
+    : null;
 
   const handleEmergencyLocate = async (deviceId: string, reason: string) => {
     setEmergencyBusy(true);
@@ -126,45 +129,73 @@ export default function AdminDevicesTable({
 
       <Card
         title="Device fleet"
-        action={<Tablets size={16} className="text-teal" />}
+        action={<Tablets size={16} className="text-primary" />}
       >
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="flex gap-1 rounded-xl border border-ink-line p-1">
-            {(["all", "Child", "Parent"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRoleFilter(r)}
-                className={clsx(
-                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition",
-                  roleFilter === r
-                    ? "bg-teal-soft text-teal"
-                    : "text-slate-400 hover:text-slate-200",
-                )}
-              >
-                {r}
-              </button>
-            ))}
+        {/* Filters are a plain GET form: the server filters and pages the
+            rows, so the browser never holds the whole fleet. */}
+        <form
+          method="get"
+          action="/admin/devices"
+          className="mb-4 flex flex-wrap items-center gap-3"
+        >
+          <div className="flex gap-1 rounded-full border border-ink-line bg-surface-2 p-1">
+            {(["all", "Child", "Parent"] as const).map((r) => {
+              const on = roleFilter === r;
+              return (
+                <button
+                  key={r}
+                  type="submit"
+                  name="role"
+                  value={r === "all" ? "" : r}
+                  className={clsx(
+                    "rounded-full px-3.5 py-1.5 text-xs font-semibold transition",
+                    on
+                      ? "bg-surface text-primary-deep shadow-sm"
+                      : "text-ink-2 hover:text-ink",
+                    on && "cursor-default",
+                  )}
+                  aria-pressed={on}
+                >
+                  {r}
+                </button>
+              );
+            })}
           </div>
           <div className="relative">
-            <Search size={14} className="absolute left-3 top-2.5 text-slate-500" />
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3"
+            />
             <input
+              name="q"
+              defaultValue={search}
               placeholder="Search id / child name / parent"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="glass-input w-72 pl-8"
+              className="glass-input w-72 pl-9"
             />
           </div>
-          <span className="ml-auto text-xs text-slate-500">
-            {filtered.length} of {items.length} · click a row for the full dossier
+          <button type="submit" className="btn-ghost">
+            Filter
+          </button>
+          <span className="ml-auto text-xs font-medium text-ink-3">
+            {total.toLocaleString("id-ID")} device
+            {total === 1 ? "" : "s"} · click a row for the full dossier
           </span>
-        </div>
+        </form>
 
-        {filtered.length === 0 ? (
+        <PagerBar
+          basePath="/admin/devices"
+          params={params}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          label="devices"
+        />
+
+        {items.length === 0 ? (
           <EmptyState>No devices match.</EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-ink-line">
+            <table className="min-w-full divide-y divide-[var(--line-on-white)]">
               <thead>
                 <tr>
                   <th className="table-head">Child</th>
@@ -177,42 +208,44 @@ export default function AdminDevicesTable({
                   <th className="table-head">Quick actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-ink-line">
-                {filtered.map((i) => (
+              <tbody className="divide-y divide-[var(--line-on-white)]">
+                {items.map((i) => (
                   <tr
                     key={i.device.id}
                     onClick={() => openDossier(i.device.id)}
                     className={clsx(
-                      "cursor-pointer transition hover:bg-white/5",
-                      selectedId === i.device.id && "bg-teal-soft/20",
+                      "cursor-pointer transition hover:bg-[var(--row-hover)]",
+                      selectedId === i.device.id && "bg-primary-soft/55",
                     )}
                     title="Open device dossier"
                   >
                     <td className="table-cell">
-                      <p className="font-medium">{i.profile?.nickname ?? "—"}</p>
-                      <p className="font-mono text-[11px] text-slate-500">
+                      <p className="font-semibold text-ink">
+                        {i.profile?.nickname ?? "—"}
+                      </p>
+                      <p className="font-mono text-[11px] text-ink-3">
                         {i.device.id.slice(0, 8)}…
                       </p>
                     </td>
-                    <td className="table-cell text-xs uppercase tracking-wide text-slate-400">
+                    <td className="table-cell text-xs font-semibold uppercase tracking-wide text-ink-2">
                       {i.device.role}
                     </td>
                     <td className="table-cell">
                       {i.device.role === "Parent" ? (
                         i.children.length > 0 ? (
-                          <div className="text-xs text-slate-300">
-                            <p>
+                          <div className="text-xs text-ink-soft">
+                            <p className="font-medium">
                               {i.children
                                 .map((c) => c.nickname ?? c.fullName ?? "—")
                                 .join(", ")}
                             </p>
-                            <p className="text-[10px] text-slate-500">
+                            <p className="text-[10px] text-ink-3">
                               monitors {i.children.length} child
                               {i.children.length > 1 ? "ren" : ""}
                             </p>
                           </div>
                         ) : (
-                          <span className="text-xs text-slate-500">—</span>
+                          <span className="text-xs text-ink-3">—</span>
                         )
                       ) : (
                         <div className="text-xs">
@@ -220,8 +253,8 @@ export default function AdminDevicesTable({
                             className={clsx(
                               "rounded-full border px-2 py-0.5 font-semibold",
                               i.slotsUsed >= i.maxParentSlots
-                                ? "border-amber-400/40 text-amber-300"
-                                : "border-ink-line text-slate-300",
+                                ? "border-[var(--amber-line)] bg-[var(--amber-tint)] text-[var(--amber-strong)]"
+                                : "border-ink-line bg-surface-2 text-ink-soft",
                             )}
                             title={
                               i.slotsUsed >= i.maxParentSlots
@@ -232,12 +265,12 @@ export default function AdminDevicesTable({
                             {i.slotsUsed}/{i.maxParentSlots}
                           </span>
                           {i.parentLabels.length > 0 ? (
-                            <p className="mt-0.5 text-[10px] text-slate-500">
+                            <p className="mt-0.5 text-[10px] text-ink-3">
                               {i.parentLabels.join(", ")}
                             </p>
                           ) : null}
                           {i.parentContact?.phone ? (
-                            <p className="mt-0.5 flex items-center gap-1 text-[10px] text-teal">
+                            <p className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary-deep">
                               <Phone size={9} /> {i.parentContact.phone}
                             </p>
                           ) : null}
@@ -248,22 +281,24 @@ export default function AdminDevicesTable({
                       {i.subscription ? (
                         <SubscriptionBadge status={i.subscription.status} />
                       ) : (
-                        <span className="text-xs text-slate-500">none</span>
+                        <span className="text-xs text-ink-3">none</span>
                       )}
                     </td>
-                    <td className="table-cell text-xs text-slate-400">
+                    <td className="table-cell text-xs text-ink-2">
                       {fmtDate(
                         i.subscription?.status === "trial"
                           ? i.subscription.trialEndsAt
                           : i.subscription?.expiresAt ?? null,
                       )}
                     </td>
-                    <td className="table-cell text-xs">{i.customWordCount}</td>
-                    <td className="table-cell text-xs text-slate-400">
+                    <td className="table-cell text-xs font-medium text-ink">
+                      {i.customWordCount}
+                    </td>
+                    <td className="table-cell text-xs text-ink-2">
                       {fmtDate(i.device.last_seen)}
                     </td>
                     <td className="table-cell">
-                      {i.device.role === "Child" && i.subscription ? (
+                      {allowEntitlement && i.device.role === "Child" ? (
                         <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
@@ -276,19 +311,19 @@ export default function AdminDevicesTable({
                           >
                             <CalendarClock size={13} /> +7d
                           </button>
-                          {i.subscription.status !== "cancelled" ? (
+                          {i.subscription && i.subscription.status !== "cancelled" ? (
                             <button
                               type="button"
                               disabled={pending}
                               onClick={() => setRevokeTarget(i)}
-                              className="btn-ghost text-rose-300 hover:border-rose-400/50 hover:text-rose-300"
+                              className="btn-ghost border-[var(--red-line)] bg-[var(--red-tint)] text-[var(--red-strong)] hover:opacity-90"
                             >
                               <Ban size={13} /> Revoke
                             </button>
                           ) : null}
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-600">—</span>
+                        <span className="text-xs text-ink-3">—</span>
                       )}
                     </td>
                   </tr>
@@ -297,13 +332,22 @@ export default function AdminDevicesTable({
             </table>
           </div>
         )}
+
+        <Pagination
+          basePath="/admin/devices"
+          params={params}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          label="devices"
+        />
       </Card>
 
       {/* ── Row-click dossier — same shared panel as /admin/lookup ─────────── */}
       {selectedId ? (
         <div ref={drawerRef} className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-100">Device dossier</h2>
+            <h2 className="font-display text-lg font-bold text-ink">Device dossier</h2>
             <button
               type="button"
               onClick={() => {
@@ -318,18 +362,18 @@ export default function AdminDevicesTable({
 
           {loadingDossier && !selectedDossier ? (
             <Card>
-              <div className="flex items-center gap-3 py-8 text-slate-400">
-                <Loader2 size={18} className="animate-spin text-teal" />
+              <div className="flex items-center gap-3 py-8 text-ink-2">
+                <Loader2 size={18} className="animate-spin text-primary" />
                 Loading device story…
               </div>
             </Card>
           ) : selectedDossier ? (
             <>
-              {/* Entitlement actions for the selected child (same actions as the row). */}
-              {selectedItem?.device.role === "Child" && selectedItem.subscription ? (
+              {/* Entitlement actions for the selected child (gated by capability). */}
+              {allowEntitlement && selectedItem?.device.role === "Child" ? (
                 <Card>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <span className="mr-2 text-xs font-bold uppercase tracking-wide text-ink-3">
                       Entitlement actions
                     </span>
                     <button
@@ -352,12 +396,13 @@ export default function AdminDevicesTable({
                     >
                       <CalendarClock size={13} /> Extend +30 days
                     </button>
-                    {selectedItem.subscription.status !== "cancelled" ? (
+                    {selectedItem.subscription &&
+                    selectedItem.subscription.status !== "cancelled" ? (
                       <button
                         type="button"
                         disabled={pending}
                         onClick={() => setRevokeTarget(selectedItem)}
-                        className="btn-ghost text-rose-300 hover:border-rose-400/50 hover:text-rose-300"
+                        className="btn-ghost border-[var(--red-line)] bg-[var(--red-tint)] text-[var(--red-strong)] hover:opacity-90"
                       >
                         <Ban size={13} /> Revoke plan
                       </button>
@@ -367,8 +412,10 @@ export default function AdminDevicesTable({
               ) : null}
 
               <DeviceDossierPanel
+                key={selectedDossier.device.id}
                 dossier={selectedDossier}
                 dashboardOwner={dashboardOwner}
+                canEditEntitlement={allowEntitlement}
                 onPurge={(d) => setPurgeTarget(d)}
                 onEmergencyLocate={handleEmergencyLocate}
                 emergencyBusy={emergencyBusy}
@@ -391,10 +438,10 @@ export default function AdminDevicesTable({
           title="Revoke this plan?"
           body={
             <span>
-              The plan for{' '}
+              The plan for{" "}
               <strong>
                 {revokeTarget.profile?.nickname ?? revokeTarget.device.id}
-              </strong>{' '}
+              </strong>{" "}
               will be cancelled and the child&apos;s devices will lock on their
               next sync. This cannot be undone from the dashboard — a new
               purchase is required to restore access.
@@ -443,7 +490,7 @@ export default function AdminDevicesTable({
       ) : null}
 
       {toast ? (
-        <div className="fixed bottom-6 right-6 z-50 max-w-md rounded-xl border border-teal/40 bg-ink-card px-4 py-3 text-sm text-slate-100 shadow-glass">
+        <div className="fixed bottom-24 right-4 z-50 max-w-md rounded-2xl border border-primary-line bg-surface px-4 py-3 text-sm font-medium text-ink shadow-pop sm:right-6 md:bottom-6">
           {toast}
         </div>
       ) : null}

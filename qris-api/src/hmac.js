@@ -30,7 +30,13 @@ const DEFAULT_MAX_SKEW_SECONDS = 300;
  * verifies them.
  */
 function signPayload(rawBody, secret, timestamp = Math.floor(Date.now() / 1000)) {
-  return crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+  const hmac = crypto.createHmac('sha256', secret).update(`${timestamp}.`);
+  if (Buffer.isBuffer(rawBody) || rawBody instanceof Uint8Array) {
+    hmac.update(rawBody);
+  } else {
+    hmac.update(String(rawBody ?? ''), 'utf8');
+  }
+  return hmac.digest('hex');
 }
 
 /** Constant-time hex-string comparison (false instead of throw on length mismatch). */
@@ -47,11 +53,6 @@ function safeEqualHex(a, b) {
  *
  * MUST be mounted AFTER the raw-body parser (the signature covers the exact
  * bytes the client signed — a re-serialized JSON body would fail).
- *
- * SECRET SEPARATION (C-4): pass `opts.secretEnv = 'QRIS_INTERNAL_SECRET'` for
- * the /internal/* mount so privileged admin routes are NOT verifiable with the
- * mobile secret that ships inside the APK. See app.js for the wiring and
- * .env.example for the operational note.
  */
 function hmacVerify(opts = {}) {
   const secret =
@@ -87,7 +88,7 @@ function hmacVerify(opts = {}) {
     }
 
     const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    const expected = signPayload(rawBody.toString('utf8'), secret, ts);
+    const expected = signPayload(rawBody, secret, ts);
     if (!safeEqualHex(signature.toLowerCase(), expected)) {
       return res.status(401).json({ error: 'BAD_SIGNATURE', message: 'Tanda tangan tidak valid.' });
     }

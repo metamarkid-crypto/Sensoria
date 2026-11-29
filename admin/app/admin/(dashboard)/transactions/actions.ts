@@ -2,108 +2,218 @@
 
 import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getAdminOrNull, requireOwner, OwnerRequiredError } from "@/lib/auth";
+import { getAdminOrNull, requirePermission, isAuthzError } from "@/lib/auth";
+import { canAccessPage } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
+import { runWorkerSweep } from "@/lib/qrisApi";
 
 async function guard() {
-  const admin = await getAdminOrNull();
-  if (!admin) throw new Error("Unauthorized");
-  // Settlement replays and status overrides rewrite the money ledger — Owner only.
-  if (admin.role !== "owner") throw new OwnerRequiredError();
-  return admin;
+  return requirePermission("transactions", "transactions:refund");
 }
 
 /**
  * Replay the payment-gateway settlement for one transaction.
- * Runs the SAME settle_transaction RPC the webhook uses — idempotent by
- * design: pending → paid (+ apply_plan_purchase), anything else is a no-op.
+ * Verifies against `qris_orders.matched_journal_id` first (running the qris-api
+ * worker sweep if not yet matched) so an unpaid pending row is never settled
+ * without an actual GoBiz payment.
  */
 export async function retrySettlementAction(
   transactionRef: string,
 ): Promise<{ ok: boolean; settled: boolean; message: string }> {
-  await guard();
+  try {
+    const actor = await guard();
 
-  const db = createServiceClient();
-  const { data, error } = await db.rpc("settle_transaction", {
-    p_transaction_ref: transactionRef,
-  });
+    const db = createServiceClient();
+    const { data: initialOrder } = await db
+      .from("qris_orders")
+      .select("id, matched_journal_id, status")
+      .eq("transaction_ref", transactionRef)
+      .maybeSingle();
 
-  if (error) {
-    return { ok: false, settled: false, message: error.message };
+    let matchedJournalId = initialOrder?.matched_journal_id ?? null;
+
+    if (!matchedJournalId) {
+      try {
+        await runWorkerSweep();
+      } catch (err) {
+        return {
+          ok: false,
+          settled: false,
+          message: `Gagal memeriksa mutasi GoBiz: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+
+      const { data: refreshedOrder } = await db
+        .from("qris_orders")
+        .select("matched_journal_id, status")
+        .eq("transaction_ref", transactionRef)
+        .maybeSingle();
+      matchedJournalId = refreshedOrder?.matched_journal_id ?? null;
+    }
+
+    const { data: txRow } = await db
+      .from("transactions")
+      .select("status")
+      .eq("transaction_ref", transactionRef)
+      .maybeSingle();
+
+    if (txRow?.status === "paid") {
+      revalidatePath("/admin/transactions");
+      return {
+        ok: true,
+        settled: true,
+        message: "Transaksi sudah terkonfirmasi paid dan plan aktif.",
+      };
+    }
+
+    if (!matchedJournalId) {
+      return {
+        ok: false,
+        settled: false,
+        message: "Belum ditemukan pembayaran masuk di GoBiz untuk transaksi ini.",
+      };
+    }
+
+    const { data, error } = await db.rpc("settle_transaction", {
+      p_transaction_ref: transactionRef,
+    });
+
+    if (error) {
+      return { ok: false, settled: false, message: error.message };
+    }
+
+    const settled = Boolean(data);
+    if (settled) {
+      await db
+        .from("qris_orders")
+        .update({ status: "paid", paid_at: new Date().toISOString() })
+        .eq("transaction_ref", transactionRef)
+        .neq("status", "paid");
+    }
+
+    revalidatePath("/admin/transactions");
+    await writeAudit({
+      action: "transaction_settlement_retry",
+      scope: "transactions",
+      actorEmail: actor.email,
+      description: settled
+        ? `Settlement replayed for ${transactionRef} — plan applied`
+        : `Settlement replay for ${transactionRef} was a no-op (not pending)`,
+      metadata: { transaction_ref: transactionRef, settled, matched_journal_id: matchedJournalId },
+    });
+
+    return {
+      ok: true,
+      settled,
+      message: settled
+        ? "Settled — plan applied to the subscription."
+        : "No-op: transaction was not in 'pending' (already settled or failed).",
+    };
+  } catch (err) {
+    if (isAuthzError(err)) return { ok: false, settled: false, message: err.message };
+    return { ok: false, settled: false, message: "Gagal menjalankan replay settlement." };
   }
-
-  revalidatePath("/admin/transactions");
-  const settled = Boolean(data);
-  await writeAudit({
-    action: "transaction_settlement_retry",
-    scope: "transactions",
-    description: settled
-      ? `Settlement replayed for ${transactionRef} — plan applied`
-      : `Settlement replay for ${transactionRef} was a no-op (not pending)`,
-    metadata: { transaction_ref: transactionRef, settled },
-  });
-  return {
-    ok: true,
-    settled,
-    message: settled
-      ? "Settled — plan applied to the subscription."
-      : "No-op: transaction was not in 'pending' (already settled or failed).",
-  };
 }
 
 /**
- * Manual status override. Marking 'paid' routes through the settlement RPC so
- * the plan application can never be skipped by a manual edit; 'failed' and
- * back to 'pending' are plain updates (audit trail stays in updated_at).
+ * Manual status override (requires `transactions:refund`). Marking 'paid'
+ * supports both 'pending' and 'failed' rows (recovering 'failed' -> 'pending'
+ * first so settle_transaction can apply the plan & commission atomically).
  */
 export async function overrideStatusAction(
   transactionRef: string,
   status: "pending" | "paid" | "failed",
 ): Promise<{ ok: boolean; message: string }> {
-  await guard();
+  try {
+    const actor = await guard();
 
-  const db = createServiceClient();
+    const db = createServiceClient();
 
-  if (status === "paid") {
-    const { data, error } = await db.rpc("settle_transaction", {
-      p_transaction_ref: transactionRef,
-    });
-    if (error) return { ok: false, message: error.message };
-    const settled = Boolean(data);
+    if (status === "paid") {
+      const { data: currentTx } = await db
+        .from("transactions")
+        .select("status, raw_payload")
+        .eq("transaction_ref", transactionRef)
+        .maybeSingle();
+
+      if (currentTx?.status === "failed") {
+        const prevPayload =
+          currentTx.raw_payload && typeof currentTx.raw_payload === "object"
+            ? (currentTx.raw_payload as Record<string, unknown>)
+            : {};
+        const { error: resetErr } = await db
+          .from("transactions")
+          .update({
+            status: "pending",
+            raw_payload: {
+              ...prevPayload,
+              manual_override_by: actor.email,
+              manual_override_at: new Date().toISOString(),
+            },
+            updated_at: new Date().toISOString(),
+          })
+          .eq("transaction_ref", transactionRef)
+          .eq("status", "failed");
+        if (resetErr) return { ok: false, message: resetErr.message };
+      }
+
+      const { data, error } = await db.rpc("settle_transaction", {
+        p_transaction_ref: transactionRef,
+      });
+      if (error) return { ok: false, message: error.message };
+      const settled = Boolean(data);
+      if (settled) {
+        await db
+          .from("qris_orders")
+          .update({ status: "paid", paid_at: new Date().toISOString() })
+          .eq("transaction_ref", transactionRef)
+          .neq("status", "paid");
+      }
+      revalidatePath("/admin/transactions");
+      await writeAudit({
+        action: "transaction_override",
+        scope: "transactions",
+        actorEmail: actor.email,
+        description: settled
+          ? `Transaction ${transactionRef} overridden to 'paid' by ${actor.email} — plan applied`
+          : `Override to 'paid' for ${transactionRef} was a no-op (row not pending)`,
+        metadata: {
+          transaction_ref: transactionRef,
+          to_status: "paid",
+          applied: settled,
+          manual_override_by: actor.email,
+        },
+      });
+      return {
+        ok: settled,
+        message: settled
+          ? "Marked paid — plan applied."
+          : "Row was not pending anymore — no change made.",
+      };
+    }
+
+    const { error } = await db
+      .from("transactions")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("transaction_ref", transactionRef);
+
     revalidatePath("/admin/transactions");
-    await writeAudit({
-      action: "transaction_override",
-      scope: "transactions",
-      description: settled
-        ? `Transaction ${transactionRef} overridden to 'paid' — plan applied`
-        : `Override to 'paid' for ${transactionRef} was a no-op (row not pending)`,
-      metadata: { transaction_ref: transactionRef, to_status: "paid", applied: settled },
-    });
-    return {
-      ok: settled,
-      message: settled
-        ? "Marked paid — plan applied."
-        : "Row was not pending anymore — no change made.",
-    };
+    if (!error) {
+      await writeAudit({
+        action: "transaction_override",
+        scope: "transactions",
+        actorEmail: actor.email,
+        description: `Transaction ${transactionRef} status overridden to '${status}'`,
+        metadata: { transaction_ref: transactionRef, to_status: status },
+      });
+    }
+    return error
+      ? { ok: false, message: error.message }
+      : { ok: true, message: `Status set to ${status}.` };
+  } catch (err) {
+    if (isAuthzError(err)) return { ok: false, message: err.message };
+    return { ok: false, message: "Gagal mengubah status transaksi." };
   }
-
-  const { error } = await db
-    .from("transactions")
-    .update({ status, updated_at: new Date().toISOString() })
-    .eq("transaction_ref", transactionRef);
-
-  revalidatePath("/admin/transactions");
-  if (!error) {
-    await writeAudit({
-      action: "transaction_override",
-      scope: "transactions",
-      description: `Transaction ${transactionRef} status overridden to '${status}'`,
-      metadata: { transaction_ref: transactionRef, to_status: status },
-    });
-  }
-  return error
-    ? { ok: false, message: error.message }
-    : { ok: true, message: `Status set to ${status}.` };
 }
 
 export interface RefundRow {
@@ -117,7 +227,7 @@ export interface RefundRow {
 }
 
 /**
- * Manual gateway refund — Owner-only.
+ * Manual gateway refund (requires `transactions:refund`).
  *
  * The MONEY is refunded manually in the QRIS gateway dashboard; this action
  * records the refund leg in the ledger and pulls the entitlement back via
@@ -135,7 +245,7 @@ export async function refundTransactionAction(
   gatewayReference?: string,
 ): Promise<{ ok: boolean; message: string; newExpiresAt?: string | null }> {
   try {
-    const actor = await requireOwner();
+    const actor = await guard();
 
     const trimmedReason = reason.trim();
     if (!trimmedReason) return { ok: false, message: "Refund reason is required." };
@@ -158,8 +268,8 @@ export async function refundTransactionAction(
       new_expires_at?: string | null;
     };
     revalidatePath("/admin/transactions");
-    revalidatePath("/admin"); // KPIs and royalty now include refunds
-    revalidatePath("/admin/subscriptions"); // stacked claw-back shortens expiry
+    revalidatePath("/admin");
+    revalidatePath("/admin/subscriptions");
 
     const shortenedExpiry = result.new_expires_at != null;
     await writeAudit({
@@ -187,7 +297,7 @@ export async function refundTransactionAction(
       newExpiresAt: result.new_expires_at ?? null,
     };
   } catch (err) {
-    if (err instanceof OwnerRequiredError) {
+    if (isAuthzError(err)) {
       return { ok: false, message: err.message };
     }
     return { ok: false, message: "Refund failed unexpectedly — check the server logs." };
@@ -199,7 +309,7 @@ export async function getRefundsForTransaction(
   transactionRef: string,
 ): Promise<RefundRow[]> {
   const admin = await getAdminOrNull();
-  if (!admin) return [];
+  if (!admin || !canAccessPage(admin, "transactions")) return [];
 
   const db = createServiceClient();
   const { data, error } = await db

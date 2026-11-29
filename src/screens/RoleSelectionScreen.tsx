@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal, Image, TextInput, KeyboardAvoidingView, Platform, ImageBackground, ActivityIndicator } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useAACStore, UserRole } from '../store/useAACStore';
-import { queueCloudOp } from '../services/db/sqlite';
+import { queueCloudOp, initDB, addCustomWord } from '../services/db/sqlite';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../services/db/supabase';
 import { ensureTrialSubscription } from '../services/db/subscriptions';
@@ -154,6 +154,31 @@ export default function RoleSelectionScreen() {
           );
         }
         
+        try {
+          const { data: cloudWords } = await supabase
+            .from('custom_words')
+            .select('id, word_id, word_en, word_zh, word_ms, image_url, category_id, is_favorite')
+            .eq('child_device_id', recoveredId);
+          if (cloudWords && cloudWords.length > 0) {
+            await initDB();
+            for (const row of cloudWords) {
+              await addCustomWord({
+                id: row.id,
+                word_id: row.word_id,
+                word_en: row.word_en ?? undefined,
+                word_zh: row.word_zh,
+                word_ms: row.word_ms ?? undefined,
+                imageUrl: row.image_url ?? undefined,
+                categoryId: row.category_id,
+                isFavorite: row.is_favorite === 1,
+                isCustom: true,
+              });
+            }
+          }
+        } catch (restoreErr) {
+          console.warn('[Recovery] custom_words restore skipped (non-fatal):', restoreErr);
+        }
+
         Toast.show({ type: 'success', text1: t('common.success'), text2: t('role.recoverySuccess'), position: 'top' });
         setShowRecovery(false);
         setRole('Child');

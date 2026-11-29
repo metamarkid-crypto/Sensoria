@@ -4,7 +4,7 @@ import { setAudioModeAsync } from 'expo-audio';
 import { playTTS } from '../ai/audioManager';
 import { useAACStore } from '../../store/useAACStore';
 import { planIncomingAlert } from './alertPolicy';
-import { MESSAGE_CHANNEL_ID, ensureMessageChannel } from './messageAlerts';
+import { MESSAGE_CHANNEL_ID, ensureMessageChannel, hasNotificationPermission } from './messageAlerts';
 import { parseMessagePushData, pushDedupeKey } from './pushPayload';
 import { claimAlert } from './alertDedupe';
 
@@ -64,6 +64,7 @@ if (!TaskManager.isTaskDefined(BACKGROUND_NOTIFICATION_TASK)) {
     if (payload.voiceRole === 'Child' && state.role === 'Child') return;
     if (payload.voiceRole !== 'Child' && state.role === 'Parent') return;
 
+    const osPermissionGranted = await hasNotificationPermission();
     const plan = planIncomingAlert({
       // Task ini HANYA berjalan saat app tidak terlihat (foreground ditangani
       // listener biasa). AppState di konteks headless tidak bisa dipercaya —
@@ -71,6 +72,7 @@ if (!TaskManager.isTaskDefined(BACKGROUND_NOTIFICATION_TASK)) {
       // itu akan membuang banner (satu-satunya bukti visual bagi pengguna).
       appActive: false,
       notificationsEnabled: state.notificationsEnabled,
+      osPermissionGranted,
       childReceiver: payload.childReceiver || state.role === 'Child',
       visualRepliesEnabled: state.visualRepliesEnabled,
     });

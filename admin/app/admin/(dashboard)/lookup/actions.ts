@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getAdminOrNull, requireOwner, OwnerRequiredError } from "@/lib/auth";
+import { getAdminOrNull, requireOwner, isAuthzError } from "@/lib/auth";
+import { canAccessPage, hasCapability } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 import {
   getDeviceDossier,
@@ -20,25 +21,33 @@ export async function searchDevicesAction(
   query: string,
 ): Promise<LookupResultItem[]> {
   const admin = await getAdminOrNull();
-  if (!admin) return [];
+  if (!admin || !canAccessPage(admin, "lookup")) return [];
   return searchDevices(query.slice(0, 80));
 }
 
-/** Server-action wrapper so the client page can fetch a dossier. */
+/** Server-action wrapper so the client page or devices drawer can fetch a dossier. */
 export async function getDeviceDossierAction(
   deviceId: string,
 ): Promise<DeviceDossier | null> {
   const admin = await getAdminOrNull();
-  if (!admin) return null;
+  if (!admin || (!canAccessPage(admin, "lookup") && !canAccessPage(admin, "devices"))) return null;
   if (!UUID_RE.test(deviceId)) return null;
-  return getDeviceDossier(deviceId);
+  const dossier = await getDeviceDossier(deviceId);
+  if (dossier) {
+    await writeAudit({
+      action: "support_lookup",
+      scope: "lookup",
+      description: `Support dossier viewed for device ${deviceId}`,
+      actorEmail: admin.email,
+      metadata: { device_id: deviceId, role: dossier.device.role },
+    });
+  }
+  return dossier;
 }
 
 /**
  * EMERGENCY TRACKING (Owner-only) — the dashboard's only path to a raw
  * coordinate pair. Every call is audited with the operator's stated reason.
- * Returns null both for "no fix" and "not authorized" (the audit trail is
- * the distinguishing signal, not the response shape).
  */
 export async function emergencyLocateAction(
   deviceId: string,
@@ -51,22 +60,21 @@ export async function emergencyLocateAction(
     if (!trimmed) return null; // a stated reason is mandatory
 
     const loc = await getEmergencyLocation(deviceId);
-    if (loc) {
-      await writeAudit({
-        action: "emergency_locate",
-        scope: "privacy",
-        description: `Emergency location accessed for device ${deviceId} — reason: ${trimmed}`,
-        actorEmail: actor.email,
-        metadata: {
-          device_id: deviceId,
-          reason: trimmed,
-          source: loc.source,
-          fix_age_minutes: loc.recordedAt
-            ? Math.round((Date.now() - new Date(loc.recordedAt).getTime()) / 60000)
-            : null,
-        },
-      });
-    }
+    await writeAudit({
+      action: "emergency_locate",
+      scope: "privacy",
+      description: `Emergency location accessed for device ${deviceId} — reason: ${trimmed}`,
+      actorEmail: actor.email,
+      metadata: {
+        device_id: deviceId,
+        reason: trimmed,
+        found: Boolean(loc),
+        source: loc?.source ?? null,
+        fix_age_minutes: loc?.recordedAt
+          ? Math.round((Date.now() - new Date(loc.recordedAt).getTime()) / 60000)
+          : null,
+      },
+    });
     return loc;
   } catch {
     return null;
@@ -88,7 +96,11 @@ export async function updateParentContactAction(
   input: { name: string; phone: string },
 ): Promise<UpdateParentContactResult> {
   try {
-    const actor = await requireOwner();
+    const actor = await getAdminOrNull();
+    if (!actor) return { ok: false, message: "Unauthorized" };
+    if (!canAccessPage(actor, "lookup") && !canAccessPage(actor, "devices")) {
+      return { ok: false, message: "Role akun Anda tidak memiliki izin mengubah kontak orang tua." };
+    }
     if (!UUID_RE.test(parentDeviceId)) {
       return { ok: false, message: "Invalid parent device id." };
     }
@@ -135,23 +147,28 @@ export async function updateParentContactAction(
     });
     return { ok: true, message: "Contact saved." };
   } catch (err) {
-    if (err instanceof OwnerRequiredError) return { ok: false, message: err.message };
+    if (isAuthzError(err)) return { ok: false, message: err.message };
     return { ok: false, message: "Could not save the contact — check the server logs." };
   }
 }
 
 /**
- * MANUAL slot grant (Owner-only) — the dashboard mercy path for
- * support/compensation. Families normally purchase the "Slot Parent +1"
- * pack; this bumps devices.max_parent_slots directly. PERMANENT (same
- * semantics as a purchase), so it is confirmed in the UI and audited.
+ * MANUAL slot grant — the dashboard mercy path for support/compensation
+ * (requires `devices:entitlement` capability or Owner).
  */
 export async function grantParentSlotAction(
   childDeviceId: string,
   slots: number,
 ): Promise<{ ok: boolean; message: string }> {
   try {
-    const actor = await requireOwner();
+    const actor = await getAdminOrNull();
+    if (!actor) return { ok: false, message: "Unauthorized" };
+    if (
+      (!canAccessPage(actor, "lookup") && !canAccessPage(actor, "devices")) ||
+      !hasCapability(actor, "devices:entitlement")
+    ) {
+      return { ok: false, message: "Role akun Anda tidak memiliki izin menambah slot orang tua." };
+    }
     if (!UUID_RE.test(childDeviceId)) {
       return { ok: false, message: "Invalid device id." };
     }
@@ -187,13 +204,13 @@ export async function grantParentSlotAction(
     await writeAudit({
       action: "parent_slot_grant",
       scope: "family",
-      description: `max_parent_slots ${before} → ${after} for child ${childDeviceId} (manual Owner grant — no ledger entry)`,
+      description: `max_parent_slots ${before} → ${after} for child ${childDeviceId} (manual grant — no ledger entry)`,
       actorEmail: actor.email,
       metadata: { child_device_id: childDeviceId, before, after, slots },
     });
     return { ok: true, message: `Granted +${slots} slot — capacity is now ${after}.` };
   } catch (err) {
-    if (err instanceof OwnerRequiredError) return { ok: false, message: err.message };
+    if (isAuthzError(err)) return { ok: false, message: err.message };
     return { ok: false, message: "Could not grant the slot — check the server logs." };
   }
 }
@@ -206,15 +223,6 @@ export interface PurgeLocationsResult {
 
 /**
  * Privacy erase — remove ALL location data of one child device (Owner-only).
- *
- * Covers both storage places:
- *   • public.locations — the GPS history rows;
- *   • devices.latitude/longitude/last_address — the live presence columns
- *     (set to NULL; last_seen is KEPT so fleet activity stats stay true).
- *
- * The client recomputes its own state; wiping these columns only makes the
- * Parent's map show "no location yet" for the child, which is exactly the
- * requested outcome of a data-deletion request.
  */
 export async function purgeDeviceLocationsAction(
   deviceId: string,
@@ -274,7 +282,7 @@ export async function purgeDeviceLocationsAction(
       message: `Purged ${deletedHistory} location rows and the live coordinates for this device.`,
     };
   } catch (err) {
-    if (err instanceof OwnerRequiredError) {
+    if (isAuthzError(err)) {
       return { ok: false, message: err.message };
     }
     return { ok: false, message: "Purge failed unexpectedly — check the server logs." };

@@ -1,10 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireOwner } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
 import {
-  getMerchantStatus,
   startMerchantOtp,
   verifyMerchantOtp,
   setMerchantQrisPayload,
@@ -14,26 +13,11 @@ import {
   QrisApiError,
   QRIS_API_ERRORS,
   DEFAULT_QR_IMAGE_MAX_BYTES,
-  type MerchantStatusResponse,
   type OtpStartResponse,
   type VerifyResponse,
   type MerchantView,
   type QrisImageUploadResponse,
 } from "@/lib/qrisApi";
-
-/**
- * /admin/payment — QRIS merchant provisioning (blueprint §6 step 5).
- *
- * Access model: EVERY action here is Owner-only (support admins see the
- * panel read-only). Each mutating action writes an audit entry
- * (qris_merchant_link / qris_static_qr_set / qris_token_refresh /
- * qris_worker_run) BEFORE its result is returned — the trail is the reason
- * these endpoints exist behind a dashboard instead of raw curl.
- *
- * Failure mapping: QrisApiError codes → friendly Indonesian messages; the
- * panel shows them inline. Nothing here trusts the API response shape
- * blindly — every wrapper result is narrowed before use.
- */
 
 type ActionResult<T = undefined> = { ok: true; data?: T; message: string } | { ok: false; message: string };
 
@@ -61,11 +45,8 @@ function friendlyError(err: unknown): string {
       case "UNSUPPORTED_TYPE":
       case "IMAGE_CORRUPT":
       case "IMAGE_TOO_LARGE":
-        // qr-image decode/validation failures — the server messages are
-        // already written for the operator, pass them through untouched.
         return err.serverMessage ?? err.message;
       case "HTTP_400":
-        // GoBiz rejects the OTP exchange with HTTP 400 (expired/wrong OTP).
         if (err.serverMessage && /expired/i.test(err.serverMessage)) {
           return "OTP sudah kedaluwarsa — kirim ulang OTP, lalu masukkan kode baru sebelum 5 menit.";
         }
@@ -81,25 +62,11 @@ function friendlyError(err: unknown): string {
   return err instanceof Error ? err.message : "Terjadi kesalahan yang tidak diketahui.";
 }
 
-/** Read-only: panel data (Owner-only page; support sees the page but the
- *  page component calls this through its own non-gated path? No — simpler:
- *  the page itself requires admin, the panel data action stays Owner-gated
- *  too because the page is Owner-only.) */
-export async function fetchMerchantStatusAction(): Promise<ActionResult<MerchantStatusResponse>> {
-  try {
-    await requireOwner();
-    const data = await getMerchantStatus();
-    return { ok: true, data, message: "OK" };
-  } catch (err) {
-    return { ok: false, message: friendlyError(err) };
-  }
-}
-
 // ─── OTP link flow (two steps; state lives in the client panel) ────────────
 
 export async function startLinkAction(phone: string): Promise<ActionResult<OtpStartResponse>> {
   try {
-    await requireOwner();
+    await requirePermission("payment");
     const trimmed = phone.trim();
     if (!trimmed) return { ok: false, message: "Nomor telepon wajib diisi." };
 
@@ -123,7 +90,7 @@ export async function verifyLinkAction(input: {
   deviceId: string;
 }): Promise<ActionResult<VerifyResponse>> {
   try {
-    await requireOwner();
+    await requirePermission("payment");
     if (!input.otp.trim()) return { ok: false, message: "Kode OTP wajib diisi." };
 
     const data = await verifyMerchantOtp({
@@ -133,7 +100,7 @@ export async function verifyLinkAction(input: {
       deviceId: input.deviceId,
     });
 
-    const admin = await requireOwner();
+    const admin = await requirePermission("payment");
     await writeAudit({
       action: "qris_merchant_link",
       scope: `merchant:${data.merchant_id}`,
@@ -164,7 +131,7 @@ export async function setQrisPayloadAction(
   payload: string,
 ): Promise<ActionResult<MerchantView>> {
   try {
-    const admin = await requireOwner();
+    const admin = await requirePermission("payment");
     const cleaned = payload.trim();
     if (!cleaned) return { ok: false, message: "Payload QRIS wajib diisi." };
     if (cleaned.length > 883) {
@@ -200,7 +167,7 @@ export async function uploadQrisImageAction(
   file: File,
 ): Promise<ActionResult<QrisImageUploadResponse>> {
   try {
-    const admin = await requireOwner();
+    const admin = await requirePermission("payment");
     if (!merchantId) return { ok: false, message: "Merchant tidak valid." };
 
     // Local pre-flight so obvious mistakes never leave the dashboard; the API
@@ -235,7 +202,7 @@ export async function refreshMerchantAction(
   merchantId: string,
 ): Promise<ActionResult<{ rotated: boolean; refreshed_at: string }>> {
   try {
-    const admin = await requireOwner();
+    const admin = await requirePermission("payment");
     const data = await refreshMerchantToken(merchantId);
 
     await writeAudit({
@@ -256,7 +223,7 @@ export async function refreshMerchantAction(
 
 export async function runWorkerAction(): Promise<ActionResult<{ expired: number; polled: number; settled: number }>> {
   try {
-    const admin = await requireOwner();
+    const admin = await requirePermission("payment");
     const data = await runWorkerSweep();
 
     await writeAudit({

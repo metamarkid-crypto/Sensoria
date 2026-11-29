@@ -95,6 +95,10 @@ async function merchantOtp(req, res, next) {
       message: 'OTP dikirim via SMS. Kirim otp_token + device_id kembali saat verify.',
     });
   } catch (err) {
+    if (err instanceof GoBizError || err.name === 'GoBizError') {
+      const upstreamStatus = err.status === 401 || err.status === 400 ? 400 : 502;
+      return res.status(upstreamStatus).json({ error: 'GOBIZ_OTP_FAILED', message: err.message });
+    }
     return next(err);
   }
 }
@@ -112,16 +116,11 @@ async function merchantVerify(req, res, next) {
     }
 
     const bare = normalizePhone(phone);
-    if (!bare) return bad(res, 'BAD_REQUEST', 'Nomor telepon tidak valid.');
+    if (!bare || bare.length < 8) return bad(res, 'BAD_REQUEST', 'Nomor telepon tidak valid.');
 
     // SAME device_id as the /otp step — non-negotiable (§3.3).
     const client = new GoBizClient({ deviceId });
     const session = await client.verifyOtp(String(otp).trim(), otpToken);
-    // getMe is an AUTHENTICATED call: the access token verifyOtp just minted
-    // must be set on the client before it (go-merchant does exactly this:
-    // `sdk.accessToken = access_token`). Without it the request goes out
-    // headerless and GoBiz answers 401 "missing auth header" — the exact
-    // prod failure this fixes.
     client.setAccessToken(session.accessToken);
     const me = await client.getMe();
 
@@ -137,7 +136,7 @@ async function merchantVerify(req, res, next) {
     return res.json({
       merchant_id: row.merchant_id,
       merchant_name: row.merchant_name,
-      linked, // true = first link, false = session refresh of an existing row
+      linked,
       has_static_qris: Boolean(row.static_qris),
       status: row.status,
       message: linked
@@ -145,6 +144,10 @@ async function merchantVerify(req, res, next) {
         : 'Sesi diperbarui untuk merchant yang sudah tertaut.',
     });
   } catch (err) {
+    if (err instanceof GoBizError || err.name === 'GoBizError') {
+      const upstreamStatus = err.status === 401 || err.status === 400 ? 400 : 502;
+      return res.status(upstreamStatus).json({ error: 'GOBIZ_AUTH_REJECTED', message: err.message });
+    }
     return next(err);
   }
 }
@@ -248,7 +251,10 @@ function toMerchantView(row, extra = {}) {
 async function merchantStatus(req, res, next) {
   try {
     const store = req.app.get('store');
-    const merchants = await store.listActiveMerchants(store.db); // active + token_expired
+    const merchants =
+      typeof store.listAllMerchants === 'function'
+        ? await store.listAllMerchants(store.db)
+        : await store.listActiveMerchants(store.db);
     const disabled = merchants.filter((m) => m.status === 'disabled');
     return res.json({
       merchants: merchants.map((m) => toMerchantView(m)),

@@ -341,3 +341,265 @@ test('pollToyyibPayOrder settles an unpaid-but-actually-paid bill (callback lost
     server.close();
   }
 });
+
+// ── Agency referral codes (migration 20261029) ──────────────────────────────
+// A code owned by a school/therapy partner. It is NOT a promo code: its
+// discount_codes row is is_active=false on purpose, so only the agency path
+// may apply it — and the price must still come from Postgres, never the URL.
+function seedAgency(db, { discount = true, value = 20 } = {}) {
+  const AGENCY_ID = 'aaaaaaaa-2222-4333-8444-555555555555';
+  const CODE_ID = 'bbbbbbbb-2222-4333-8444-555555555555';
+  db._state.agencies = [
+    {
+      id: AGENCY_ID,
+      name: 'SLB Negeri 1',
+      kind: 'school',
+      contact_email: 'admin@slb1.sch.id',
+      contact_phone: '+62 812-3456-7890',
+      status: 'active',
+      commission_kind: 'percent',
+      commission_value: 10,
+      commission_hold_days: 0,
+      discount_enabled: discount,
+      discount_kind: 'percent',
+      discount_value: value,
+      discount_max: null,
+      max_referrals: null,
+      started_at: '2026-01-01T00:00:00Z',
+      ends_at: null,
+    },
+  ];
+  db._state.discount_codes.push({
+    id: CODE_ID,
+    code: 'AGT-ABC123',
+    kind: 'percent',
+    value,
+    currency: 'IDR',
+    min_amount: 0,
+    max_discount: null,
+    max_redemptions: null,
+    redemption_count: 0,
+    per_device_limit: 1,
+    is_active: false,
+    agency_id: AGENCY_ID,
+    starts_at: '2026-01-01T00:00:00Z',
+    ends_at: null,
+  });
+  return { AGENCY_ID, CODE_ID };
+}
+
+test('agency code: discount from DB, referral reserved, promo ledger untouched', async () => {
+  const db = seedDb();
+  seedAgency(db, { discount: true, value: 20 });
+  const server = await listen(buildTestApp(db));
+  try {
+    const { token } = await mintSession(server, CHILD_ID, 'id');
+
+    const page = await request(server, 'GET', `/pay/${token}?code=agt-abc123`);
+    assert.equal(page.status, 200);
+    assert.match(page.raw, /Rp28\.000/, '20% of Rp35.000 must be shown');
+    assert.match(page.raw, /Rp35\.000/, 'original price stays visible');
+
+    const buy = await request(server, 'GET', `/pay/${token}/plan/${ID_PLAN}?code=AGT-ABC123&provider=qris-gobiz`);
+    assert.equal(buy.status, 200);
+    assert.equal(db._state.qris_orders.length, 1);
+    assert.equal(Number(db._state.qris_orders[0].amount), 28000);
+
+    // Attribution lives in its own ledger; the promo tables are not involved.
+    assert.equal(db._state.agency_referrals.length, 1);
+    const ref = db._state.agency_referrals[0];
+    assert.equal(ref.status, 'reserved');
+    assert.equal(Number(ref.discount_amount), 7000);
+    assert.equal(Number(ref.original_amount), 35000);
+    assert.equal(db._state.discount_redemptions.length, 0);
+    assert.equal(db._state.discount_codes.find((c) => c.code === 'AGT-ABC123').redemption_count, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('agency code with the discount toggle OFF: still accepted, full price, still attributed', async () => {
+  const db = seedDb();
+  seedAgency(db, { discount: false });
+  const server = await listen(buildTestApp(db));
+  try {
+    const { token } = await mintSession(server, CHILD_ID, 'id');
+
+    const page = await request(server, 'GET', `/pay/${token}?code=AGT-ABC123`);
+    assert.equal(page.status, 200);
+    assert.match(page.raw, /Rp35\.000/);
+    assert.doesNotMatch(page.raw, /Rp28\.000/);
+
+    const buy = await request(server, 'GET', `/pay/${token}/plan/${ID_PLAN}?code=AGT-ABC123`);
+    assert.equal(buy.status, 200);
+    assert.equal(Number(db._state.qris_orders[0].amount), 35000, 'no discount may be invented');
+    assert.equal(db._state.agency_referrals.length, 1);
+    assert.equal(Number(db._state.agency_referrals[0].discount_amount), 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('agency code: a device that already paid is sent back, no order created', async () => {
+  const db = seedDb();
+  seedAgency(db);
+  db._state.transactions.push({
+    transaction_ref: 'OLD-1',
+    child_device_id: CHILD_ID,
+    plan_id: ID_PLAN,
+    amount: 35000,
+    currency: 'IDR',
+    status: 'paid',
+  });
+  const server = await listen(buildTestApp(db));
+  try {
+    const { token } = await mintSession(server, CHILD_ID, 'id');
+    const buy = await request(server, 'GET', `/pay/${token}/plan/${ID_PLAN}?code=AGT-ABC123`);
+    assert.equal(buy.status, 303, 'must bounce back to the plan list');
+    assert.match(buy.headers.location, /code=AGT-ABC123/);
+    assert.equal(db._state.qris_orders.length, 0, 'no order at a discounted amount');
+    assert.equal(db._state.agency_referrals.length, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('multi-currency regional pricing: MYR, SGD, BND, and USD display local price and settle in converted IDR via QRIS GoBiz', async () => {
+  const db = seedDb();
+  const idPlan = db._state.plans.find((p) => p.id === ID_PLAN);
+  idPlan.price_myr = 19;
+  idPlan.price_sgd = 6.9;
+  idPlan.price_bnd = 6.9;
+  idPlan.price_usd = 4.99;
+  db._state.currency_configs.push(
+    { currency: 'IDR', qris_rate_to_idr: 1 },
+    { currency: 'MYR', qris_rate_to_idr: 3600 },
+    { currency: 'SGD', qris_rate_to_idr: 12000 },
+    { currency: 'BND', qris_rate_to_idr: 12000 },
+    { currency: 'USD', qris_rate_to_idr: 16000 },
+  );
+
+  const server = await listen(buildTestApp(db));
+  try {
+    // 1. Malaysia checkout (region: MY -> MYR)
+    const mySess = await request(server, 'POST', '/api/checkout-session', {
+      body: { device_id: CHILD_ID, lang: 'ms', region: 'MY' },
+      sign: true,
+    });
+    assert.equal(mySess.status, 201);
+    assert.equal(mySess.body.currency, 'MYR');
+
+    const myPage = await request(server, 'GET', `/pay/${mySess.body.token}`);
+    assert.equal(myPage.status, 200);
+    assert.match(myPage.raw, /RM19/, 'Malaysia checkout displays RM19');
+    assert.match(myPage.raw, /Rp68\.400/, 'shows transparent QRIS Global IDR settlement amount (19 * 3600)');
+
+    const myQr = await request(server, 'GET', `/pay/${mySess.body.token}/plan/${ID_PLAN}`);
+    assert.equal(myQr.status, 200);
+    assert.match(myQr.raw, /RM19/);
+    assert.match(myQr.raw, /Rp68\.400/);
+    assert.equal(db._state.qris_orders.length, 1);
+    assert.equal(Number(db._state.qris_orders[0].amount), 68400);
+    assert.equal(db._state.qris_orders[0].display_currency, 'MYR');
+    assert.equal(Number(db._state.qris_orders[0].display_amount), 19);
+
+    // 2. Singapore checkout (region: SG -> SGD)
+    const sgSess = await request(server, 'POST', '/api/checkout-session', {
+      body: { device_id: CHILD_ID, lang: 'en', region: 'SG' },
+      sign: true,
+    });
+    assert.equal(sgSess.status, 201);
+    assert.equal(sgSess.body.currency, 'SGD');
+
+    const sgPage = await request(server, 'GET', `/pay/${sgSess.body.token}`);
+    assert.equal(sgPage.status, 200);
+    assert.match(sgPage.raw, /S\$6\.90/, 'Singapore checkout displays S$6.90');
+    assert.match(sgPage.raw, /Rp82\.800/, 'shows converted IDR settlement amount (6.90 * 12000)');
+
+    // 3. Brunei checkout (region: BN -> BND)
+    const bnSess = await request(server, 'POST', '/api/checkout-session', {
+      body: { device_id: CHILD_ID, lang: 'ms', region: 'BN' },
+      sign: true,
+    });
+    assert.equal(bnSess.status, 201);
+    assert.equal(bnSess.body.currency, 'BND');
+
+    const bnPage = await request(server, 'GET', `/pay/${bnSess.body.token}`);
+    assert.equal(bnPage.status, 200);
+    assert.match(bnPage.raw, /B\$6\.90/, 'Brunei checkout displays B$6.90');
+    assert.match(bnPage.raw, /Rp82\.800/, 'shows converted IDR settlement amount (6.90 * 12000)');
+
+    // 4. International checkout (region: US -> USD default fallback)
+    const usdSess = await request(server, 'POST', '/api/checkout-session', {
+      body: { device_id: CHILD_ID, lang: 'en', region: 'US' },
+      sign: true,
+    });
+    assert.equal(usdSess.status, 201);
+    assert.equal(usdSess.body.currency, 'USD');
+
+    const usdPage = await request(server, 'GET', `/pay/${usdSess.body.token}`);
+    assert.equal(usdPage.status, 200);
+    assert.match(usdPage.raw, /\$4\.99/, 'International checkout displays $4.99');
+    assert.match(usdPage.raw, /Rp79\.840/, 'shows converted IDR settlement amount (4.99 * 16000)');
+
+    // 5. Interactive demo preview routes (/pay-demo, /pay-demo/qris, /pay-demo/done)
+    const demoCheckout = await request(server, 'GET', '/pay-demo?currency=SGD&lang=en&code=SENSORIA10');
+    assert.equal(demoCheckout.status, 200);
+    assert.match(demoCheckout.raw, /S\$/);
+    const demoQris = await request(server, 'GET', '/pay-demo/qris?plan=demo-6m&currency=BND&lang=ms');
+    assert.equal(demoQris.status, 200);
+    assert.match(demoQris.raw, /B\$34\.90/);
+    assert.match(demoQris.raw, /data:image\/png;base64,/);
+    const demoDone = await request(server, 'GET', '/pay-demo/done?currency=IDR&lang=id');
+    assert.equal(demoDone.status, 200);
+    assert.match(demoDone.raw, /Pembayaran Berhasil/);
+  } finally {
+    server.close();
+  }
+});
+
+test('tiered agency commissions: books 10% on first purchase and 5% automatically on subsequent renewal', async () => {
+  const db = seedDb();
+  seedAgency(db, { discount: false });
+  const agency = db._state.agencies[0];
+  agency.commission_kind = 'percent';
+  agency.commission_value = 10;
+  agency.renewal_commission_enabled = true;
+  agency.renewal_commission_kind = 'percent';
+  agency.renewal_commission_value = 5;
+
+  const server = await listen(buildTestApp(db));
+  try {
+    const { token } = await mintSession(server, CHILD_ID, 'id');
+
+    // 1. First purchase with referral code AGT-ABC123
+    const firstBuy = await request(server, 'GET', `/pay/${token}/plan/${ID_PLAN}?code=AGT-ABC123`);
+    assert.equal(firstBuy.status, 200);
+    const firstOrder = db._state.qris_orders[0];
+    await db.rpc('settle_transaction', { p_transaction_ref: firstOrder.transaction_ref });
+
+    assert.equal(db._state.agency_commissions.length, 1);
+    assert.equal(db._state.agency_commissions[0].commission_tier, 'first');
+    assert.equal(Number(db._state.agency_commissions[0].commission_rate), 10);
+    assert.equal(Number(db._state.agency_commissions[0].commission_amount), 3500);
+
+    // Move first order paid_at older than 2 minutes so renewal creates a new order
+    firstOrder.status = 'paid';
+    firstOrder.paid_at = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
+    // 2. Subsequent renewal WITHOUT re-entering referral code
+    const renewalBuy = await request(server, 'GET', `/pay/${token}/plan/${ID_PLAN}`);
+    assert.equal(renewalBuy.status, 200);
+    assert.equal(db._state.qris_orders.length, 2);
+    const renewalOrder = db._state.qris_orders[1];
+    await db.rpc('settle_transaction', { p_transaction_ref: renewalOrder.transaction_ref });
+
+    assert.equal(db._state.agency_commissions.length, 2);
+    assert.equal(db._state.agency_commissions[1].commission_tier, 'renewal');
+    assert.equal(Number(db._state.agency_commissions[1].commission_rate), 5);
+    assert.equal(Number(db._state.agency_commissions[1].commission_amount), 1750);
+  } finally {
+    server.close();
+  }
+});
+

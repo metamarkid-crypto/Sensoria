@@ -1,112 +1,143 @@
 'use strict';
 
 /**
- * checkoutToken.js — stateless, signed "browser checkout session" tokens.
+ * checkoutToken.js — Stateless HMAC-SHA256 signed token for the browser
+ * checkout flow (`POST /api/checkout-session` → `GET /pay/:token`).
  *
- * WHY: the mobile app can sign requests with HMAC (QRIS_API_SECRET), but a
- * BROWSER page cannot hold that secret (it ships in the APK). So the app
- * first asks the backend (authenticated, HMAC) for a short-lived TOKEN, and
- * the checkout page proves its authority by carrying that token — the token
- * itself is the capability. No DB row, no migration: the payload is base64
- * + HMAC-SHA256, so it cannot be forged or tampered with, and it expires.
- *
- * Payload (JSON, compact):
- *   { v: 1, d: <child device uuid>, l: <lang id|en|zh|ms>, exp: <unix seconds> }
- *
- * Token format:
- *   base64url(payloadJSON) + '.' + hex(HMAC-SHA256(payloadJSON, secret))
- *
- * The signature covers the EXACT payload bytes — any change (device, expiry)
- * breaks it. `exp` is enforced on verify. Security class: same as the mobile
- * HMAC layer — a scanner filter + tamper-proof binding to ONE child device.
- * The device uuid itself stays unguessable (v4 UUID).
+ * Format: `<base64url(JSON)>.<hex(HMAC-SHA256)>`
+ * Payload: `{ d: childDeviceId, l: lang, c: currency ('IDR'|'MYR'|'USD'), exp: unixSeconds }`
  */
 
-const crypto = require('node:crypto');
+const crypto = require('crypto');
 
-const DEFAULT_TTL_SECONDS = 6 * 60 * 60; // 6 h — long enough to finish paying
+const DEFAULT_TTL_SECONDS = parseInt(process.env.PAY_CHECKOUT_TTL_SECONDS || '1800', 10);
+const VALID_LANGS = new Set(['id', 'en', 'zh', 'ms']);
+const VALID_CURRENCIES = new Set(['IDR', 'MYR', 'SGD', 'BND', 'USD']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Resolve the token-signing secret (injectable for tests). */
 function resolveSecret(override) {
-  const secret =
-    override ??
-    process.env.PAY_CHECKOUT_TOKEN_SECRET ??
-    process.env.QRIS_INTERNAL_SECRET ??
-    process.env.QRIS_API_SECRET;
-  if (!secret) {
-    throw new Error('checkoutToken: PAY_CHECKOUT_TOKEN_SECRET (atau QRIS_INTERNAL_SECRET/QRIS_API_SECRET) wajib di-set.');
+  const s =
+    override
+    || process.env.PAY_CHECKOUT_TOKEN_SECRET
+    || process.env.QRIS_CHECKOUT_TOKEN_SECRET
+    || process.env.QRIS_API_SECRET;
+  if (!s) {
+    throw new Error('PAY_CHECKOUT_TOKEN_SECRET (or QRIS_API_SECRET) is required');
   }
-  if (override === undefined && !process.env.PAY_CHECKOUT_TOKEN_SECRET) {
-    console.warn(
-      '[checkoutToken] PAY_CHECKOUT_TOKEN_SECRET belum di-set — memakai secret HMAC lain. ' +
-        'Set PAY_CHECKOUT_TOKEN_SECRET terpisah agar token checkout tidak bergantung pada secret mobile/internal.',
-    );
-  }
-  return secret;
-}
-
-const LANGS = new Set(['id', 'en', 'zh', 'ms']);
-
-function base64url(buf) {
-  return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64url(str) {
-  const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
-  return Buffer.from(b64, 'base64').toString('utf8');
+  return s;
 }
 
 /**
- * Mint a token. `opts.secret`/`opts.now`/`opts.ttlSeconds` injectable (tests).
- * @returns {{ token: string, expiresAt: string }} expiresAt = ISO timestamp.
+ * Resolves the regional display currency ('IDR' | 'MYR' | 'SGD' | 'BND' | 'USD') for checkout:
+ * 1. Explicit `currency` ('IDR', 'MYR', 'SGD', 'BND', 'USD')
+ * 2. Country / region code (e.g. Cloudflare `CF-IPCountry` or `req.body.region`):
+ *    - 'ID' -> 'IDR'
+ *    - 'MY' -> 'MYR'
+ *    - 'SG' -> 'SGD'
+ *    - 'BN' -> 'BND'
+ *    - Any other valid 2-letter ISO country (excluding 'XX' / 'T1') -> 'USD'
+ * 3. Fallback by app language (`lang`):
+ *    - 'id' -> 'IDR'
+ *    - 'ms' -> 'MYR'
+ *    - 'en' | 'zh' -> 'USD'
  */
+function resolveRegionCurrency({ country, currency, lang } = {}) {
+  const explicit = typeof currency === 'string' ? currency.trim().toUpperCase() : '';
+  if (VALID_CURRENCIES.has(explicit)) return explicit;
+
+  const iso = typeof country === 'string' ? country.trim().toUpperCase() : '';
+  if (iso === 'ID') return 'IDR';
+  if (iso === 'MY') return 'MYR';
+  if (iso === 'SG') return 'SGD';
+  if (iso === 'BN') return 'BND';
+  if (/^[A-Z]{2}$/.test(iso) && iso !== 'XX' && iso !== 'T1') return 'USD';
+
+  const cleanLang = typeof lang === 'string' ? lang.trim().toLowerCase() : 'id';
+  if (cleanLang === 'ms') return 'MYR';
+  if (cleanLang === 'en' || cleanLang === 'zh') return 'USD';
+  return 'IDR';
+}
+
 function createCheckoutToken(deviceId, lang = 'id', opts = {}) {
+  if (!deviceId || !UUID_RE.test(String(deviceId))) {
+    throw new Error('createCheckoutToken requires a valid device UUID');
+  }
   const secret = resolveSecret(opts.secret);
-  const now = opts.now || Math.floor(Date.now() / 1000);
-  const ttl = Number.isFinite(opts.ttlSeconds) ? opts.ttlSeconds : DEFAULT_TTL_SECONDS;
-  const payload = JSON.stringify({
-    v: 1,
-    d: String(deviceId),
-    l: LANGS.has(lang) ? lang : 'id',
-    exp: now + ttl,
+  const nowSec = opts.now ?? Math.floor(Date.now() / 1000);
+  const ttl = opts.ttlSeconds ?? DEFAULT_TTL_SECONDS;
+  const cleanLang = VALID_LANGS.has(lang) ? lang : 'id';
+  const currency = resolveRegionCurrency({
+    country: opts.country,
+    currency: opts.currency,
+    lang: cleanLang,
   });
-  const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-  const token = `${base64url(payload)}.${sig}`;
-  return { token, expiresAt: new Date((now + ttl) * 1000).toISOString() };
+  const exp = nowSec + ttl;
+
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ d: String(deviceId), l: cleanLang, c: currency, exp }),
+    'utf8',
+  ).toString('base64url');
+
+  const sig = crypto.createHmac('sha256', secret).update(payloadB64).digest('hex');
+  return {
+    token: `${payloadB64}.${sig}`,
+    expiresAt: new Date(exp * 1000).toISOString(),
+    currency,
+  };
 }
 
-/**
- * Verify a token. Returns the payload { d, l, exp, v } — or null for ANY
- * failure (bad format, bad signature, expired). Never throws: the browser
- * route just renders a "link expired" page.
- */
 function verifyCheckoutToken(token, opts = {}) {
+  if (typeof token !== 'string' || !token.includes('.')) return null;
+  const dot = token.indexOf('.');
+  const payloadB64 = token.slice(0, dot);
+  const sigHex = token.slice(dot + 1);
+  if (!payloadB64 || !/^[0-9a-f]{64}$/i.test(sigHex)) return null;
+
+  let secret;
   try {
-    if (typeof token !== 'string') return null;
-    const dot = token.indexOf('.');
-    if (dot <= 0 || dot === token.length - 1) return null;
-    const payloadB64 = token.slice(0, dot);
-    const sig = token.slice(dot + 1);
-    if (!/^[0-9a-f]{64}$/i.test(sig)) return null;
-
-    const secret = resolveSecret(opts.secret);
-    const payloadStr = fromBase64url(payloadB64);
-    const expected = crypto.createHmac('sha256', secret).update(payloadStr).digest('hex');
-    const a = Buffer.from(sig.toLowerCase(), 'utf8');
-    const b = Buffer.from(expected, 'utf8');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-
-    const payload = JSON.parse(payloadStr);
-    if (!payload || payload.v !== 1 || typeof payload.d !== 'string') return null;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.d)) return null;
-
-    const now = opts.now || Math.floor(Date.now() / 1000);
-    if (!Number.isFinite(payload.exp) || now > payload.exp) return null;
-
-    return { d: payload.d, l: LANGS.has(payload.l) ? payload.l : 'id', exp: payload.exp, v: payload.v };
+    secret = resolveSecret(opts.secret);
   } catch {
     return null;
   }
+
+  const expected = crypto.createHmac('sha256', secret).update(payloadB64).digest();
+  const actual = Buffer.from(sigHex, 'hex');
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+    return null;
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if (!payload || typeof payload !== 'object') return null;
+  if (!UUID_RE.test(String(payload.d || ''))) return null;
+  if (typeof payload.exp !== 'number') return null;
+
+  const nowSec = opts.now ?? Math.floor(Date.now() / 1000);
+  if (nowSec > payload.exp) return null;
+
+  const cleanLang = VALID_LANGS.has(payload.l) ? payload.l : 'id';
+  const cleanCurrency = VALID_CURRENCIES.has(payload.c)
+    ? payload.c
+    : resolveRegionCurrency({ lang: cleanLang });
+
+  return {
+    d: payload.d,
+    l: cleanLang,
+    c: cleanCurrency,
+    exp: payload.exp,
+  };
 }
 
-module.exports = { createCheckoutToken, verifyCheckoutToken, resolveSecret, DEFAULT_TTL_SECONDS };
+module.exports = {
+  createCheckoutToken,
+  verifyCheckoutToken,
+  resolveRegionCurrency,
+  DEFAULT_TTL_SECONDS,
+  VALID_LANGS,
+  VALID_CURRENCIES,
+};

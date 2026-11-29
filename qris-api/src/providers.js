@@ -45,6 +45,14 @@ const PROVIDERS = {
 const DEFAULT_ID_PROVIDER = 'qris-gobiz';
 const DEFAULT_MY_PROVIDER = 'qris-gobiz'; // QRIS global — same rail as ID.
 
+const DEFAULT_CURRENCY_RATES = {
+  IDR: 1,
+  MYR: 3600,
+  SGD: 12000,
+  BND: 12000,
+  USD: 16000,
+};
+
 /** Resolve which provider a (region, providerHint) pair maps to. */
 function resolveProvider(region, providerHint) {
   if (providerHint && PROVIDERS[providerHint]) return PROVIDERS[providerHint];
@@ -52,141 +60,264 @@ function resolveProvider(region, providerHint) {
   return PROVIDERS[DEFAULT_ID_PROVIDER];
 }
 
-/** ISO 4217 numeric codes (EMV tag 53 for the dynamic QRIS). */
-const CURRENCY_NUMERIC = { IDR: '360', MYR: '458' };
+/**
+ * Reads QRIS Global reference conversion rates (`currency_configs.qris_rate_to_idr`)
+ * from the database, falling back gracefully to DEFAULT_CURRENCY_RATES when
+ * running against a pre-migration database.
+ */
+async function getCurrencyRates(db) {
+  const rates = { ...DEFAULT_CURRENCY_RATES };
+  if (!db || typeof db.from !== 'function') return rates;
+  try {
+    const { data, error } = await db
+      .from('currency_configs')
+      .select('currency, qris_rate_to_idr');
+    if (error || !Array.isArray(data)) return rates;
+    for (const row of data) {
+      const code = String(row.currency || '').toUpperCase();
+      const rate = Number(row.qris_rate_to_idr);
+      if (
+        (code === 'IDR' || code === 'MYR' || code === 'SGD' || code === 'BND' || code === 'USD')
+        && Number.isFinite(rate)
+        && rate > 0
+      ) {
+        rates[code] = rate;
+      }
+    }
+  } catch {
+    // Table may not exist yet before migration is applied
+  }
+  return rates;
+}
 
 /**
- * Find the active plan for a (duration, currency) pair. Fallback for IDR
- * only — the legacy currency-agnostic read (all IDR rows).
+ * Resolves a plan's regional display price (`IDR` | `MYR` | `SGD` | `BND` | `USD`)
+ * and its exact integer IDR settlement amount for QRIS GoBiz.
  */
-async function findPlanForCurrency(db, durationMonths, currency) {
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const { data, error } = await db
-    .from('plans')
-    .select('id, name, kind, price, currency, is_active, duration_months')
-    .eq('is_active', true)
-    .eq('duration_months', durationMonths)
-    .eq('currency', currency)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(`providers.findPlanForCurrency: ${error.message}`);
-  if (data) return data;
-  if (currency === 'IDR') {
-    // Legacy DBs seed combo plans without an explicit currency column value —
-    // those rows read back as currency='IDR' anyway (column default), so this
-    // second query is only a safety net for NULL-edged data.
-    const legacy = await db
-      .from('plans')
-      .select('id, name, kind, price, currency, is_active, duration_months')
-      .eq('is_active', true)
-      .eq('duration_months', durationMonths)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    if (legacy.error) throw new Error(`providers.findPlanForCurrency(legacy): ${legacy.error.message}`);
-    return legacy.data || null;
+function resolvePlanRegionalOffer(plan, targetCurrency = 'IDR', rates = DEFAULT_CURRENCY_RATES) {
+  const cleanTarget = String(targetCurrency || 'IDR').toUpperCase();
+  const myrPrice = Number(plan?.price_myr);
+  const sgdPrice = Number(plan?.price_sgd);
+  const bndPrice = Number(plan?.price_bnd);
+  const usdPrice = Number(plan?.price_usd);
+
+  if (cleanTarget === 'MYR' && Number.isFinite(myrPrice) && myrPrice > 0) {
+    const rateToIdr = Number(rates?.MYR) > 0 ? Number(rates.MYR) : DEFAULT_CURRENCY_RATES.MYR;
+    return {
+      displayCurrency: 'MYR',
+      displayPrice: myrPrice,
+      rateToIdr,
+      priceIdr: Math.max(1, Math.round(myrPrice * rateToIdr)),
+    };
   }
-  return null;
+
+  if (cleanTarget === 'SGD' && Number.isFinite(sgdPrice) && sgdPrice > 0) {
+    const rateToIdr = Number(rates?.SGD) > 0 ? Number(rates.SGD) : DEFAULT_CURRENCY_RATES.SGD;
+    return {
+      displayCurrency: 'SGD',
+      displayPrice: sgdPrice,
+      rateToIdr,
+      priceIdr: Math.max(1, Math.round(sgdPrice * rateToIdr)),
+    };
+  }
+
+  if (cleanTarget === 'BND' && Number.isFinite(bndPrice) && bndPrice > 0) {
+    const rateToIdr = Number(rates?.BND) > 0 ? Number(rates.BND) : DEFAULT_CURRENCY_RATES.BND;
+    return {
+      displayCurrency: 'BND',
+      displayPrice: bndPrice,
+      rateToIdr,
+      priceIdr: Math.max(1, Math.round(bndPrice * rateToIdr)),
+    };
+  }
+
+  if (cleanTarget === 'USD' && Number.isFinite(usdPrice) && usdPrice > 0) {
+    const rateToIdr = Number(rates?.USD) > 0 ? Number(rates.USD) : DEFAULT_CURRENCY_RATES.USD;
+    return {
+      displayCurrency: 'USD',
+      displayPrice: usdPrice,
+      rateToIdr,
+      priceIdr: Math.max(1, Math.round(usdPrice * rateToIdr)),
+    };
+  }
+
+  const idrPrice = Number(plan?.price || 0);
+  return {
+    displayCurrency: plan?.currency || 'IDR',
+    displayPrice: idrPrice,
+    rateToIdr: 1,
+    priceIdr: Math.max(1, Math.round(idrPrice)),
+  };
+}
+
+/**
+ * Shared dynamic-QRIS order creation used by both mobile (/api/qris-checkout)
+ * and browser (/pay/:token/plan/:planId). Guarantees exact integer IDR parity
+ * between the QRIS payload and qris_orders.amount / transactions.amount.
+ */
+async function createQrisOrder(store, db, {
+  device,
+  plan,
+  expiresAt = null,
+  transactionRef = null,
+  discount = null,
+  display = null,
+  settlementAmountIdr = null,
+  reuseExisting = true,
+}) {
+  const rawAmount = Number.isFinite(Number(settlementAmountIdr)) && Number(settlementAmountIdr) > 0
+    ? Number(settlementAmountIdr)
+    : (discount ? Number(discount.finalAmount) : Number(plan.price));
+  const currency = plan.currency || 'IDR';
+  const amount = currency === 'IDR' ? Math.round(rawAmount) : rawAmount;
+  if (!Number.isFinite(amount) || amount <= 0 || (currency === 'IDR' && !Number.isInteger(amount))) {
+    const e = new Error('Harga paket tidak valid.');
+    e.code = 'PLAN_PRICE_INVALID';
+    e.status = 500;
+    throw e;
+  }
+
+  const discountColumns = discount
+    ? {
+        codeId: discount.codeId,
+        originalAmount: currency === 'IDR' ? Math.round(Number(discount.originalAmount)) : Number(discount.originalAmount),
+        discountAmount: currency === 'IDR'
+          ? Math.max(0, Math.round(Number(discount.originalAmount)) - amount)
+          : Number(discount.discountAmount),
+      }
+    : null;
+
+  if (reuseExisting && !discount) {
+    const reusable = await store.findReusableOrderForDevice(db, device.id, plan.id, amount);
+    if (reusable && reusable.merchant_db_id) {
+      return { order: reusable, qrString: reusable.qr_string || null, payUrl: null, reused: true };
+    }
+  }
+
+  const merchant = await store.pickMerchantForCheckout(db);
+  if (!merchant || !merchant.static_qris) {
+    const e = new Error('Sistem pembayaran sedang tidak tersedia. Coba lagi nanti.');
+    e.code = 'NO_MERCHANT';
+    e.status = 503;
+    throw e;
+  }
+
+  let qrString;
+  try {
+    qrString = staticToDynamic(merchant.static_qris, Math.round(amount));
+  } catch (err) {
+    console.error('[checkout] staticToDynamic gagal:', err.message);
+    const e = new Error('Sistem pembayaran sedang tidak tersedia. Coba lagi nanti.');
+    e.code = 'MERCHANT_QRIS_INVALID';
+    e.status = 503;
+    throw e;
+  }
+
+  const order = await store.createOrderWithLedger(db, {
+    childDeviceId: device.id,
+    planId: plan.id,
+    planKind: plan.kind || 'combo',
+    amount,
+    merchantDbId: merchant.id,
+    expiresAt,
+    currency,
+    paymentGateway: 'qris',
+    transactionRef,
+    discount: discountColumns,
+    display,
+  });
+  await store.attachQrToOrder(db, order.id, qrString, merchant.id);
+  return { order, qrString, payUrl: null };
 }
 
 /** All active plans for a currency, cheapest first (checkout page list). */
 async function listPlansForCurrency(db, currency) {
-  const { data, error } = await db
+  let { data, error } = await db
     .from('plans')
-    .select('id, name, description, kind, price, currency, duration_months')
+    .select('id, name, description, kind, price, price_myr, price_sgd, price_bnd, price_usd, currency, duration_months')
     .eq('is_active', true)
     .eq('kind', 'combo')
     .eq('currency', currency)
     .order('price', { ascending: true });
-  if (error) throw new Error(`providers.listPlansForCurrency: ${error.message}`);
-  if (data && data.length > 0) return data;
-  if (currency === 'IDR') {
-    const legacy = await db
+  if (error && error.code === '42703') {
+    ({ data, error } = await db
       .from('plans')
       .select('id, name, description, kind, price, currency, duration_months')
       .eq('is_active', true)
       .eq('kind', 'combo')
+      .eq('currency', currency)
+      .order('price', { ascending: true }));
+  }
+  if (error) throw new Error(`providers.listPlansForCurrency: ${error.message}`);
+  if (data && data.length > 0) return data;
+  if (currency === 'IDR') {
+    let legacy = await db
+      .from('plans')
+      .select('id, name, description, kind, price, price_myr, price_sgd, price_bnd, price_usd, currency, duration_months')
+      .eq('is_active', true)
+      .eq('kind', 'combo')
       .order('price', { ascending: true });
+    if (legacy.error && legacy.error.code === '42703') {
+      legacy = await db
+        .from('plans')
+        .select('id, name, description, kind, price, currency, duration_months')
+        .eq('is_active', true)
+        .eq('kind', 'combo')
+        .order('price', { ascending: true });
+    }
     if (legacy.error) throw new Error(`providers.listPlansForCurrency(legacy): ${legacy.error.message}`);
     return legacy.data || [];
   }
   return [];
 }
 
-/**
- * Create a payment intent for the given provider.
- *
- * Common path: device + plan resolved SERVER-SIDE, ledger + qris_orders row
- * created pending via store.createOrderWithLedger (shared table, currency
- * carried on both rows).
- *
- * Provider-specific:
- *   • qris-gobiz → dynamic QR string attached to the order (store.attachQrToOrder).
- *   • toyyibpay (dormant) → bill created at the gateway; billCode stored in
- *                  matched_journal_id is NOT used (that is the QRIS FIFO lock);
- *                  instead the provider ref rides raw_journal alongside the
- *                  pay URL — no schema change needed.
- */
-async function createOrderForProvider(store, db, { provider, device, plan, expiresAt }) {
-  const amount = Number(plan.price);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    const e = new Error('PLAN_PRICE_INVALID');
-    e.status = 500;
-    throw e;
-  }
-
+async function createOrderForProvider(store, db, {
+  provider,
+  device,
+  plan,
+  expiresAt,
+  transactionRef = null,
+  discount = null,
+  display = null,
+  settlementAmountIdr = null,
+  checkoutToken = null,
+}) {
   if (provider.id === 'qris-gobiz') {
-    // RELOAD SAFETY: a re-opened/refreshed pay page re-attaches to the user's
-    // existing live pending order instead of minting a duplicate (the
-    // "double transactions" report). Price drift guard lives in the store
-    // helper: a stale-amount order is NOT reused — a fresh one is created.
-    const reusable = await store.findReusableOrderForDevice(db, device.id, plan.id, amount);
-    if (reusable && reusable.merchant_db_id) {
-      // The stored QR string is still valid (amount payload unchanged).
-      return { order: reusable, qrString: reusable.qr_string || null, payUrl: null, reused: true };
-    }
-    const merchant = await store.pickMerchantForCheckout(db);
-    if (!merchant || !merchant.static_qris) {
-      const e = new Error('NO_MERCHANT');
-      e.status = 503;
-      e.message = 'Sistem pembayaran sedang tidak tersedia. Coba lagi nanti.';
-      throw e;
-    }
-    let qrString;
-    try {
-      qrString = staticToDynamic(merchant.static_qris, Math.round(amount));
-    } catch (err) {
-      const e = new Error('MERCHANT_QRIS_INVALID');
-      e.status = 503;
-      e.message = 'Sistem pembayaran sedang tidak tersedia. Coba lagi nanti.';
-      throw e;
-    }
-    const order = await store.createOrderWithLedger(db, {
-      childDeviceId: device.id,
-      planId: plan.id,
-      planKind: plan.kind || 'combo',
-      amount,
-      merchantDbId: merchant.id,
+    return createQrisOrder(store, db, {
+      device,
+      plan,
       expiresAt,
-      currency: plan.currency || 'IDR',
+      transactionRef,
+      discount,
+      display,
+      settlementAmountIdr,
+      reuseExisting: !discount,
     });
-    await store.attachQrToOrder(db, order.id, qrString, merchant.id);
-    return { order, qrString, payUrl: null };
   }
 
   if (provider.id === 'toyyibpay') {
+    const amount = discount ? Number(discount.finalAmount) : Number(plan.price);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      const e = new Error('Harga paket tidak valid.');
+      e.code = 'PLAN_PRICE_INVALID';
+      e.status = 500;
+      throw e;
+    }
+    const discountColumns = discount
+      ? {
+          codeId: discount.codeId,
+          originalAmount: Number(discount.originalAmount),
+          discountAmount: Number(discount.discountAmount),
+        }
+      : null;
     const secretKey = process.env.TOYYIBPAY_SECRET_KEY;
     const categoryCode = process.env.TOYYIBPAY_CATEGORY_CODE;
     if (!secretKey || !categoryCode) {
-      const e = new Error('TOYYIBPAY_NOT_CONFIGURED');
+      const e = new Error('Sistem pembayaran sedang tidak tersedia. Coba lagi nanti.');
+      e.code = 'TOYYIBPAY_NOT_CONFIGURED';
       e.status = 503;
-      e.message = 'Sistem pembayaran sedang tidak tersedia. Coba lagi nanti.';
       throw e;
     }
-    // toyyibpay bills are external (billcode bound to the transaction_ref),
-    // so a reload must NOT reuse — a reused order would hand back a second
-    // bill for a pending ref. The per-device cap brakes hammering instead.
     const order = await store.createOrderWithLedger(db, {
       childDeviceId: device.id,
       planId: plan.id,
@@ -195,10 +326,13 @@ async function createOrderForProvider(store, db, { provider, device, plan, expir
       merchantDbId: null,
       expiresAt,
       currency: plan.currency || 'IDR',
+      paymentGateway: 'toyyibpay',
+      transactionRef,
+      discount: discountColumns,
     });
     const callbackBase = process.env.PAY_WEBHOOK_BASE_URL || '';
     const pageBase = process.env.PAY_PAGE_BASE_URL || '';
-    const amountCents = Math.round(amount * 100); // RM → sen
+    const amountCents = Math.round(amount * 100);
     const bill = await toyyibpay.createBill({
       secretKey,
       categoryCode,
@@ -209,25 +343,22 @@ async function createOrderForProvider(store, db, { provider, device, plan, expir
       payerName: 'Sensoria Parent',
       payerEmail: 'parent@aacsensoria.id',
       payerPhone: '0123456789',
-      returnUrl: pageBase ? `${pageBase}/pay/${order.transaction_ref}` : undefined,
+      returnUrl: pageBase && checkoutToken ? `${pageBase}/pay/${encodeURIComponent(checkoutToken)}` : undefined,
       callbackUrl: callbackBase ? `${callbackBase}/api/webhook/toyyibpay` : undefined,
       expiresAt: new Date(expiresAt),
       duitNow: process.env.TOYYIBPAY_DUITNOW !== '0',
     });
-    // Bill lifecycle must not outlive the order TTL (worker expires the order
-    // at expires_at; the bill goes inactive 1 minute earlier).
     const providerRef = {
       provider: 'toyyibpay',
       billCode: bill.billCode,
       payUrl: bill.payUrl,
     };
     await store.attachProviderRefToOrder(db, order.id, providerRef);
-    // Mirror the ref onto the in-memory row — callers read order.raw_journal
-    // right after this to hand off to the gateway.
     return { order: { ...order, raw_journal: providerRef }, qrString: null, payUrl: bill.payUrl };
   }
 
-  const e = new Error('UNKNOWN_PROVIDER');
+  const e = new Error('Penyedia pembayaran tidak dikenal.');
+  e.code = 'UNKNOWN_PROVIDER';
   e.status = 400;
   throw e;
 }
@@ -314,10 +445,12 @@ async function pollToyyibPayOrder(store, db, order, { log = console } = {}) {
 
 module.exports = {
   PROVIDERS,
-  CURRENCY_NUMERIC,
+  DEFAULT_CURRENCY_RATES,
   resolveProvider,
-  findPlanForCurrency,
+  getCurrencyRates,
+  resolvePlanRegionalOffer,
   listPlansForCurrency,
+  createQrisOrder,
   createOrderForProvider,
   settleToyyibPayOrder,
   pollToyyibPayOrder,

@@ -68,23 +68,33 @@ contract points to respect in every dashboard change:
    `20260913_parent_slot_enforcement.sql` (DB-level family_links capacity
    trigger — closes the unlimited-linking loophole for every writer), and
    `20260913_refund_slot_aware.sql` (refund RPC v2).
-2. Create the admin auth user (Supabase Dashboard → Authentication → Users →
-   Add user), then allowlist it:
-   ```sql
-   INSERT INTO public.admin_users (email) VALUES ('you@aacsensoria.id');
+2. Run `supabase/migrations/20261101_dashboard_password_auth.sql` — this is
+   what makes sign-in work: it adds `password_hash` / `must_change_password`
+   to `admin_users` and `agency_users`, and creates `dashboard_sessions`.
+3. Create the first Owner login **with a password** (no Supabase Auth user,
+   no invite email — the dashboard verifies passwords itself):
+   ```bash
+   node scripts/set-password.mjs admin you@aacsensoria.id 'Str0ng!Passphrase' --role owner
    ```
-   (After the first Owner exists, invite further admins from `/admin/team`
-   instead — no SQL needed.)
-3. `cp .env.example .env.local` and fill the three keys (Project Settings →
+   Further admins and all partner (agency) logins are created from the
+   dashboard: `/admin/team` and `/admin/agencies/<id>`. Both write a temporary
+   password and force a change at first sign-in.
+4. `cp .env.example .env.local` and fill the three keys (Project Settings →
    API).
-4. `npm install && npm run dev` → http://localhost:3100/admin
+5. `npm install && npm run dev` → http://localhost:3100/admin
 
-## Security hardening (MFA, password policy, audit log)
+## Security hardening (passwords, rate limiting, audit log)
 
-See **[`lib/SECURITY.md`](lib/SECURITY.md)** for the operator runbook: enable
-Supabase MFA (TOTP) and flip `ADMIN_ENFORCE_MFA`, set the Supabase password
-policy (12+ chars, character classes, leaked-password protection), and how the
+See **[`lib/SECURITY.md`](lib/SECURITY.md)** for the operator runbook: how the
+scrypt password hashes and DB-backed sessions work, how to reset a password
+(`/admin/team`, the partner panel, or `scripts/set-password.mjs`), and how the
 login rate limiter and `admin_audit_log` retention work.
+
+Supabase Auth is **no longer used** by either panel. The `is_admin()` /
+`is_owner()` SQL helpers still read the same allowlist, but they key off
+`request.jwt.claim.email`, so they now only matter to any other client that
+still signs in through Supabase Auth — the dashboard talks to Postgres with the
+service role.
 
 ## Paid-transaction notifications (Telegram)
 

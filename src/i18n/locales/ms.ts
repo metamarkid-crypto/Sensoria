@@ -114,6 +114,8 @@ export const ms: Record<TranslationKey, string> = {
   'aac.catAnimal': 'Haiwan',
   'aac.catClothing': 'Pakaian',
   'aac.catColor': 'Warna',
+  'aac.catQuestion': 'Tanya',
+  'aac.catGrammar': 'Imbuhan',
   'aac.softLock': 'Minta tolong Ayah/Ibu untuk aktifkan semula dari telefon mereka ya!',
   'aac.wordOptionsTitle': 'Tetapan Perkataan',
   'aac.optionVoice': 'Tukar / Segar Semula Suara',
@@ -214,6 +216,7 @@ export const ms: Record<TranslationKey, string> = {
   'paywall.browserReopen': 'Buka Semula Halaman Pembayaran',
   'paywall.toastBrowserFailedTitle': 'Pelayar Tidak Tersedia',
   'paywall.toastBrowserFailed': 'Halaman pembayaran tidak dapat dibuka. Pastikan pelayar dipasang pada peranti.',
+  'paywall.toastExpiredDesc': 'Sesi pembayaran telah tamat. Sila mulakan transaksi baharu.',
 
   // ── Parent Strict Lock ────────────────────────────────────────────────────
   'lock.offlineTitle': 'Sambungan Terputus',

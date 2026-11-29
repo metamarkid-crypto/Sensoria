@@ -1,8 +1,11 @@
 <!--
   checkout.html — plan list page (GET /pay/:token).
   planCards is a pre-rendered fragment of plan-card.html, one per plan.
+  discountBox is a pre-rendered fragment of discount.html (empty when the
+  discount feature is not installed in this database).
 -->
 <div class="sub">{{subtitle}}</div>
 {{{plansError}}}
+{{{discountBox}}}
 {{{planCards}}}
 <div class="note">{{secure}}</div>

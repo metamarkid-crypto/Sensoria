@@ -2,15 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getAdminOrNull, OwnerRequiredError } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
 
 async function guard() {
-  const admin = await getAdminOrNull();
-  if (!admin) throw new Error("Unauthorized");
-  // Global app behavior (trial length, paywall switch) — Owner only.
-  if (admin.role !== "owner") throw new OwnerRequiredError();
-  return admin;
+  return requirePermission("settings", "settings:edit");
 }
 
 export type SettingsPatch = {

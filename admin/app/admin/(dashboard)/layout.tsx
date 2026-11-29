@@ -1,19 +1,33 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
-import { requireAdmin, ADMIN_ENFORCE_MFA } from "@/lib/auth";
+import Topbar from "@/components/Topbar";
+import { requireAdmin } from "@/lib/auth";
+import { canAccessPage } from "@/lib/permissions";
+import { createServiceClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Sensoria Admin",
 };
 
+async function getPendingAgencyApplicationsCount(): Promise<number> {
+  try {
+    const db = createServiceClient();
+    const { count, error } = await db
+      .from("agency_applications")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending");
+    if (error) return 0;
+    return count ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
- * Admin shell — every /admin route renders inside this gate:
- * requireAdmin() redirects to /admin/login unless the caller holds a valid
- * Supabase Auth session AND an admin_users allowlist entry. When the MFA
- * policy is on but the session is still aal1, the request never gets here
- * (redirected to /admin/login?mfa=1). While the policy is off, a banner
- * nags every admin who has not enrolled a second factor yet.
+ * Fullwidth responsive Admin shell — Admin Template light layout:
+ *  • Warm cream canvas edge-to-edge (`w-full`, no arbitrary container cap)
+ *  • Floating sticky sidebar on tablet/desktop + fixed bottom nav on mobile
+ *  • Topbar right: instant Lookup search bar, notifications bell & profile avatar
  */
 export default async function AdminLayout({
   children,
@@ -21,28 +35,31 @@ export default async function AdminLayout({
   children: React.ReactNode;
 }) {
   const admin = await requireAdmin();
+  const canLookup = canAccessPage(admin, "lookup");
+  const canManageAgencies = canAccessPage(admin, "agencies");
+  const pendingApplicationsCount = canManageAgencies
+    ? await getPendingAgencyApplicationsCount()
+    : 0;
 
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row">
-      <Sidebar email={admin.email} />
-      <div className="min-w-0 flex-1">
-        {!ADMIN_ENFORCE_MFA && !admin.mfaVerified ? (
-          <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 lg:mx-8">
-            <span>
-              Your account has no second factor yet. Enable MFA in the Supabase
-              dashboard (Authentication → Multi-Factor Auth), then enroll a TOTP
-              app — see <code className="font-mono">admin/lib/SECURITY.md</code>.
-            </span>
-            <Link
-              href="https://supabase.com/dashboard/project/_/auth/mfa"
-              target="_blank"
-              className="btn-ghost shrink-0"
-            >
-              Open MFA settings
-            </Link>
-          </div>
-        ) : null}
-        <main className="flex-1 px-4 py-6 lg:px-8">{children}</main>
+    <div className="min-h-screen bg-cream p-3 sm:p-5 lg:p-6">
+      <div className="flex w-full flex-col gap-5 md:flex-row md:items-start lg:gap-6">
+        <Sidebar
+          roleLabel={admin.roleLabel}
+          isOwner={admin.isOwner}
+          allowedPages={admin.allowedPages}
+        />
+        <div className="min-w-0 flex-1 pb-24 md:pb-8">
+          <Topbar
+            email={admin.email}
+            roleLabel={admin.roleLabel}
+            isOwner={admin.isOwner}
+            canLookup={canLookup}
+            canManageAgencies={canManageAgencies}
+            pendingApplicationsCount={pendingApplicationsCount}
+          />
+          <main className="w-full">{children}</main>
+        </div>
       </div>
     </div>
   );

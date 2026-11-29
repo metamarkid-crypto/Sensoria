@@ -1,40 +1,77 @@
-import { createServiceClient } from "@/lib/supabase/server";
-import { requireAdmin } from "@/lib/auth";
-import { getTransactions } from "@/lib/transactions";
+import { redirect } from "next/navigation";
+import { gateAdminPage } from "@/lib/auth";
+import { hasCapability } from "@/lib/permissions";
+import { listAdminRoles } from "@/lib/roles";
+import ForbiddenView from "@/components/ForbiddenView";
+import { getTransactionsPage, TX_PAGE_SIZE } from "@/lib/transactions";
+import { parsePage, hrefWith, type QueryParams } from "@/components/TableNav";
 import AdminTransactionsTable from "./AdminTransactionsTable";
 
 export const dynamic = "force-dynamic";
 
-export default async function TransactionsPage() {
-  const admin = await requireAdmin();
-  const { rows, stats } = await getTransactions();
+export default async function TransactionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<QueryParams>;
+}) {
+  const [gate, rolesRes] = await Promise.all([gateAdminPage("transactions"), listAdminRoles()]);
+  if (!gate.allowed) {
+    return <ForbiddenView admin={gate.admin} pageKey="transactions" roles={rolesRes.roles} />;
+  }
+  const admin = gate.admin;
 
-  // Refunds require the refund_transaction RPC
-  // (supabase/migrations/20260913_manual_refunds.sql). Probe with the read
-  // helper — missing migration → error → buttons hidden instead of crashing.
-  const db = createServiceClient();
-  const probe = await db.rpc("get_refunds_for_transaction", {
-    p_transaction_ref: "__probe__",
+  const params = await searchParams;
+  const page = parsePage(params.page);
+  const status = typeof params.status === "string" ? params.status : undefined;
+  const q = typeof params.q === "string" ? params.q : undefined;
+  const from = typeof params.from === "string" ? params.from : undefined;
+
+  const ledger = await getTransactionsPage({
+    page,
+    status,
+    q,
+    from,
+    pageSize: TX_PAGE_SIZE,
   });
-  const canRefund = !probe.error;
+
+  if (ledger.page !== page) {
+    redirect(
+      hrefWith("/admin/transactions", params as Record<string, string | undefined>, {
+        page: String(ledger.page),
+      }),
+    );
+  }
+
+  if (ledger.rows.length === 0 && page > 1 && ledger.total > 0) {
+    const lastPage = Math.max(1, Math.ceil(ledger.total / ledger.pageSize));
+    redirect(
+      hrefWith("/admin/transactions", params as Record<string, string | undefined>, {
+        page: String(Math.min(page, lastPage)),
+      }),
+    );
+  }
+
+  const canRefund = !ledger.refundsColumnMissing;
 
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold text-slate-50">Transactions</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          QRIS ledger — overrides route through the same settlement RPC as the
-          gateway webhook, so plan application can never be skipped.
-          {canRefund
-            ? " Refunds are recorded Owner-only and claw the entitlement back automatically."
-            : " (Refund flow pending migration 20260913_manual_refunds.sql.)"}
+        <h1 className="font-display text-2xl font-bold text-ink">Transactions</h1>
+        <p className="mt-1 text-sm text-ink-2">
+          Buku besar QRIS — setiap verifikasi/settlement memakai RPC atomik yang sama dengan worker
+          sehingga durasi langganan anak selalu tersinkron.
         </p>
       </header>
       <AdminTransactionsTable
-        rows={rows}
-        stats={stats}
-        dashboardOwner={admin.role === "owner"}
+        rows={ledger.rows}
+        stats={ledger.stats}
+        dashboardOwner={hasCapability(admin, "transactions:refund")}
+        canExport={hasCapability(admin, "transactions:export")}
         canRefund={canRefund}
+        total={ledger.total}
+        page={ledger.page}
+        pageSize={ledger.pageSize}
+        params={params}
       />
     </div>
   );

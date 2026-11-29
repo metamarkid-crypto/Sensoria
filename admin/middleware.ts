@@ -1,68 +1,60 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIES } from "@/lib/sessionConstants";
 
 /**
- * Auth middleware for /admin:
- *  • refreshes the Supabase session cookie on every navigation,
- *  • sends anonymous visitors to /admin/login,
- *  • allowlist verification itself happens server-side (lib/auth.ts) —
- *    the middleware only enforces "has a session", the DB decides "is admin".
+ * Front-door gate for /admin and /partner.
+ *
+ * The middleware runs on the Edge and therefore never touches Postgres: it
+ * only checks that a session COOKIE exists. The real verdict — is that token
+ * still a live `dashboard_sessions` row, is the email still on the allowlist,
+ * does a temporary password still need changing — happens server-side in
+ * requireAdmin() / requirePartner() (lib/auth.ts, lib/agencyAuth.ts).
+ *
+ * The two panels use two different cookies, so a partner session cannot even
+ * reach the admin gate and vice versa.
+ *
+ * The query flags below are how the server gate explains a bounce the
+ * middleware cannot see (expired token, removed allowlist row, forced
+ * password change): without them the middleware would redirect the user
+ * straight from /admin/login back to /admin and loop forever.
  */
-export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request });
+export function middleware(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value),
-          );
-          response = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options),
-          );
-        },
-      },
-    },
-  );
+  const isAdminArea = pathname === "/admin" || pathname.startsWith("/admin/");
+  const isPartnerArea = pathname === "/partner" || pathname.startsWith("/partner/");
+  const isAdminLogin = pathname === "/admin/login";
+  const isPartnerLogin = pathname === "/partner/login";
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const hasCookie = (name: string) => Boolean(request.cookies.get(name)?.value);
+  const signedIn = isPartnerArea
+    ? hasCookie(SESSION_COOKIES.partner)
+    : hasCookie(SESSION_COOKIES.admin);
 
-  const { pathname } = request.nextUrl;
-  const isLogin = pathname === "/admin/login";
-
-  if (!user && !isLogin) {
+  if (!signedIn && !isAdminLogin && !isPartnerLogin) {
     const url = request.nextUrl.clone();
-    url.pathname = "/admin/login";
+    url.pathname = isPartnerArea ? "/partner/login" : "/admin/login";
+    url.search = "";
     return NextResponse.redirect(url);
   }
 
-  if (user && isLogin) {
-    // An explicit error/denied/mfa flag means lib/auth.ts just bounced the
-    // user HERE on purpose (not allowlisted, MFA required, …). Render the
-    // message — bouncing back to /admin would bounce here again and loop
-    // forever (ERR_TOO_MANY_REDIRECTS).
-    const sp = request.nextUrl.searchParams;
-    const bouncedOnPurpose = sp.has("denied") || sp.has("error") || sp.has("mfa");
+  if (signedIn && (isAdminLogin || isPartnerLogin)) {
+    // An explicit flag means the page gate just bounced the user HERE on
+    // purpose (expired/invalid token, not allowlisted, must change password).
+    const bouncedOnPurpose = ["denied", "error", "expired", "force"].some((key) =>
+      searchParams.has(key),
+    );
     if (!bouncedOnPurpose) {
       const url = request.nextUrl.clone();
-      url.pathname = "/admin";
+      url.pathname = isPartnerLogin ? "/partner" : "/admin";
       url.search = "";
       return NextResponse.redirect(url);
     }
   }
 
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/partner/:path*"],
 };

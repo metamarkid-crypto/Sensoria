@@ -4,7 +4,7 @@ import { useAACStore, resolveWordText } from '../../store/useAACStore';
 import * as Haptics from 'expo-haptics';
 import { playTTS } from '../../services/ai/audioManager';
 import { useTranslation } from '../../i18n';
-import { getLocalImage } from '../../assets/imageMap';
+import { resolveCardImageSource } from '../../assets/seedImageKey';
 
 export default function SentenceStrip() {
   const { t } = useTranslation();
@@ -32,14 +32,10 @@ export default function SentenceStrip() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
           {currentSentence.map((item, index) => {
             const wordText = resolveWordText(item, language);
-            
-            let imageSource = null;
-            if (item.isCustom) {
-              imageSource = { uri: item.imageUrl };
-            } else {
-              const expectedFilename = `${item.word_id.toLowerCase().replace(/\s+/g, '_')}.png`;
-              imageSource = getLocalImage(expectedFilename, (childProfile?.gender?.toLowerCase() ?? null) as 'boy' | 'girl' | null) || { uri: item.imageUrl };
-            }
+            const imageSource = resolveCardImageSource(
+              item,
+              (childProfile?.gender?.toLowerCase() ?? null) as 'boy' | 'girl' | null,
+            );
             
             return (
               <TouchableOpacity 

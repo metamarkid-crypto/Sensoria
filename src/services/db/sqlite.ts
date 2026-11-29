@@ -287,8 +287,27 @@ export const getAllWords = async (): Promise<AACWord[]> => {
 export const addCustomWord = async (word: AACWord) => {
   if (!db) return;
   await db.runAsync(
-    'INSERT INTO aac_words (id, word_id, word_en, word_zh, word_ms, imageUrl, categoryId, isCustom) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
-    [word.id, word.word_id, word.word_en ?? null, word.word_zh, word.word_ms ?? null, word.imageUrl || null, word.categoryId]
+    `INSERT INTO aac_words (id, word_id, word_en, word_zh, word_ms, imageUrl, categoryId, is_favorite, isCustom)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+     ON CONFLICT(id) DO UPDATE SET
+       word_id = excluded.word_id,
+       word_en = excluded.word_en,
+       word_zh = excluded.word_zh,
+       word_ms = excluded.word_ms,
+       imageUrl = excluded.imageUrl,
+       categoryId = excluded.categoryId,
+       is_favorite = excluded.is_favorite,
+       isCustom = 1`,
+    [
+      word.id,
+      word.word_id,
+      word.word_en ?? null,
+      word.word_zh,
+      word.word_ms ?? null,
+      word.imageUrl || '',
+      word.categoryId,
+      word.isFavorite ? 1 : 0,
+    ],
   );
 };
 

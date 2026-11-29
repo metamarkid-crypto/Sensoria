@@ -16,6 +16,7 @@ import { useTranslation } from '../i18n';
    app_content.content_json.next to the original 4 the old screen read.
    Everything optional resolves to '' so old rows never break the screen. */
 interface RichAbout extends AboutContent {
+  heroImageUrl?: string;
   missionParagraphs?: string[];
   featureList?: { icon: string; title: string; text: string }[];
   whatsappNumber?: string;
@@ -168,6 +169,13 @@ export default function AboutScreen() {
 
         {/* ── Description (long text, center) ── */}
         <View style={[styles.card, { backgroundColor: cardBg }]}>
+          {c.heroImageUrl ? (
+            <Image
+              source={{ uri: c.heroImageUrl }}
+              style={{ width: '100%', height: 150, borderRadius: 12, marginBottom: 14 }}
+              resizeMode="cover"
+            />
+          ) : null}
           {isFetching && !aboutContent ? (
             <ActivityIndicator size="small" color={TEAL} style={{ paddingVertical: 24 }} />
           ) : (

@@ -109,6 +109,8 @@ export const id = {
   'aac.catAnimal': 'Hewan',
   'aac.catClothing': 'Pakaian',
   'aac.catColor': 'Warna',
+  'aac.catQuestion': 'Tanya',
+  'aac.catGrammar': 'Imbuhan',
   'aac.softLock': 'Minta tolong Ayah/Bunda untuk mengaktifkan kembali dari HP mereka ya!',
   'aac.wordOptionsTitle': 'Pengaturan Kata',
   'aac.optionVoice': 'Ubah / Segarkan Suara',
@@ -209,6 +211,7 @@ export const id = {
   'paywall.browserReopen': 'Buka Lagi Halaman Pembayaran',
   'paywall.toastBrowserFailedTitle': 'Browser Tidak Tersedia',
   'paywall.toastBrowserFailed': 'Tidak dapat membuka halaman pembayaran. Pastikan ada aplikasi browser di perangkat.',
+  'paywall.toastExpiredDesc': 'Sesi pembayaran telah berakhir. Silakan buat transaksi baru.',
 
   // ── Parent Strict Lock ────────────────────────────────────────────────────
   'lock.offlineTitle': 'Koneksi Terputus',

@@ -61,6 +61,8 @@ const AUTO_TAG_CATEGORIES = [
   { id: 'animal', labelKey: 'aac.catAnimal', icon: 'paw', color: '#D9F99D' },
   { id: 'clothing', labelKey: 'aac.catClothing', icon: 'tshirt', color: '#F5D0FE' },
   { id: 'color', labelKey: 'aac.catColor', icon: 'palette', color: '#E9D5FF' },
+  { id: 'question', labelKey: 'aac.catQuestion', icon: 'question-circle', color: '#FDBA74' },
+  { id: 'grammar', labelKey: 'aac.catGrammar', icon: 'puzzle-piece', color: '#5EEAD4' },
 ] as const;
 
 /**
@@ -811,6 +813,10 @@ export default function ChildAACScreen() {
       if (activeLang !== 'en' && selectedWord.word_en) await clearAudioCache(selectedWord.word_en, 'en', 'Child');
       if (activeLang !== 'zh' && selectedWord.word_zh) await clearAudioCache(selectedWord.word_zh, 'zh', 'Child');
       if (activeLang !== 'ms' && selectedWord.word_ms) await clearAudioCache(selectedWord.word_ms, 'ms', 'Child');
+      // Immediately clear any stale cache for the new label and request/play
+      // the fresh voice matching the renamed card (Fish Audio AI / offline TTS).
+      await clearAudioCache(label, activeLang, 'Child');
+      void playTTS(label, activeLang, 'Child');
       void enqueueTranslationJob(selectedWord.id, label, activeLang);
     }
   };
@@ -868,6 +874,8 @@ export default function ChildAACScreen() {
     { id: 'pronoun', labelKey: 'aac.catPronoun', icon: 'user', color: '#FFB6C1', rgba: '255, 182, 193' },
     { id: 'verb', labelKey: 'aac.catVerb', icon: 'running', color: '#BBF7D0', rgba: '187, 247, 208' },
     { id: 'noun', labelKey: 'aac.catNoun', icon: 'apple-alt', color: '#BFDBFE', rgba: '191, 219, 254' },
+    { id: 'question', labelKey: 'aac.catQuestion', icon: 'question-circle', color: '#FDBA74', rgba: '253, 186, 116' },
+    { id: 'grammar', labelKey: 'aac.catGrammar', icon: 'puzzle-piece', color: '#5EEAD4', rgba: '94, 234, 212' },
     { id: 'emotion', labelKey: 'aac.catEmotion', icon: 'smile', color: '#FDE68A', rgba: '253, 230, 138' },
     { id: 'social', labelKey: 'aac.catSocial', icon: 'hands-helping', color: '#DDD6FE', rgba: '221, 214, 254' },
     { id: 'body', labelKey: 'aac.catBody', icon: 'child', color: '#FECACA', rgba: '254, 202, 202' },

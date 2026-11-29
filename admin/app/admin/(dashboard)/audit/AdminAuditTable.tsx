@@ -1,77 +1,86 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { Search, ScrollText, X } from "lucide-react";
 import clsx from "clsx";
-import type { AuditEntry } from "@/lib/audit";
+import { AUDIT_ACTIONS, type AuditEntry } from "@/lib/auditConstants";
 import { Card, EmptyState, fmtDate } from "@/components/ui";
+import {
+  FilterTabs,
+  Pagination,
+  PagerBar,
+  type QueryParams,
+} from "@/components/TableNav";
 
-const ACTION_GROUPS = {
-  "Logins & security": [
-    "login_succeeded",
-    "login_failed",
-    "login_rate_limited",
-  ],
-  Entitlement: [
-    "subscription_extend",
-    "subscription_revoke",
-    "plan_upsert",
-    "plan_toggle",
-  ],
-  Money: [
-    "transaction_override",
-    "transaction_settlement_retry",
-    "transaction_refund",
-    "royalty_mark_paid",
-  ],
-  Configuration: [
-    "settings_update",
-  ],
-  "Admin team": [
-    "team_invite",
-    "team_role_change",
-    "team_remove",
-  ],
-  Privacy: [
-    "privacy_purge_locations",
-    "emergency_locate",
-  ],
-  Family: [
-    "parent_contact_update",
-    "parent_slot_grant",
-  ],
-} as const;
+const GREEN_BADGE =
+  "bg-[var(--green-050)] text-[var(--green-strong)] border-[var(--green-line)]";
+const RED_BADGE =
+  "bg-[var(--red-tint)] text-[var(--red-strong)] border-[var(--red-line)]";
+const AMBER_BADGE =
+  "bg-[var(--amber-tint)] text-[var(--amber-strong)] border-[var(--amber-line)]";
+const VIOLET_BADGE =
+  "bg-[var(--primary-050)] text-[var(--primary-strong)] border-[var(--primary-line)]";
+const BLUE_BADGE =
+  "bg-[var(--blue-tint)] text-[var(--blue-strong)] border-[var(--blue-line)]";
+const NEUTRAL_BADGE =
+  "bg-[var(--chip)] text-[var(--ink-2)] border-[var(--line-on-cream)]";
 
 const ACTION_STYLES: Record<string, string> = {
-  login_succeeded: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  login_failed: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  login_rate_limited: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  settings_update: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  plan_upsert: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  plan_toggle: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  transaction_override: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  transaction_settlement_retry: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  transaction_refund: "bg-violet-500/15 text-violet-300 border-violet-500/30",
-  royalty_mark_paid: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  subscription_extend: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  subscription_revoke: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  team_invite: "bg-teal-500/15 text-teal-300 border-teal-500/30",
-  team_role_change: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  team_remove: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  support_lookup: "bg-slate-500/15 text-slate-300 border-slate-500/30",
-  privacy_purge_locations: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  emergency_locate: "bg-violet-500/15 text-violet-300 border-violet-500/30",
-  parent_contact_update: "bg-teal-500/15 text-teal-300 border-teal-500/30",
-  parent_slot_grant: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  login_succeeded: GREEN_BADGE,
+  login_failed: RED_BADGE,
+  login_rate_limited: AMBER_BADGE,
+  logout: NEUTRAL_BADGE,
+  password_changed: NEUTRAL_BADGE,
+  password_set: NEUTRAL_BADGE,
+  settings_update: BLUE_BADGE,
+  plan_upsert: BLUE_BADGE,
+  plan_toggle: BLUE_BADGE,
+  royalty_mark_paid: GREEN_BADGE,
+  transaction_override: AMBER_BADGE,
+  transaction_settlement_retry: AMBER_BADGE,
+  transaction_refund: VIOLET_BADGE,
+  transaction_export: BLUE_BADGE,
+  discount_code_upsert: VIOLET_BADGE,
+  subscription_extend: GREEN_BADGE,
+  subscription_revoke: RED_BADGE,
+  team_invite: VIOLET_BADGE,
+  team_role_change: BLUE_BADGE,
+  team_remove: RED_BADGE,
+  role_upsert: VIOLET_BADGE,
+  role_delete: RED_BADGE,
+  support_lookup: NEUTRAL_BADGE,
+  privacy_purge_locations: RED_BADGE,
+  emergency_locate: VIOLET_BADGE,
+  parent_contact_update: VIOLET_BADGE,
+  parent_slot_grant: AMBER_BADGE,
+  qris_merchant_link: BLUE_BADGE,
+  qris_static_qr_set: BLUE_BADGE,
+  qris_token_refresh: BLUE_BADGE,
+  qris_worker_run: BLUE_BADGE,
+  app_update_publish: NEUTRAL_BADGE,
+  about_content_update: BLUE_BADGE,
+  agency_create: GREEN_BADGE,
+  agency_update: BLUE_BADGE,
+  agency_status: AMBER_BADGE,
+  agency_application_approve: GREEN_BADGE,
+  agency_application_reject: RED_BADGE,
+  agency_member_add: BLUE_BADGE,
+  agency_member_remove: NEUTRAL_BADGE,
+  agency_device_block: RED_BADGE,
+  agency_device_unblock: BLUE_BADGE,
+  agency_commission_release: AMBER_BADGE,
+  agency_commission_approve: GREEN_BADGE,
+  agency_commission_void: RED_BADGE,
+  agency_payout_paid: GREEN_BADGE,
 };
 
 function ActionBadge({ action }: { action: string }) {
   return (
     <span
       className={clsx(
-        "inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold",
-        ACTION_STYLES[action] ?? "bg-slate-500/15 text-slate-400 border-slate-500/30",
+        "inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-bold",
+        ACTION_STYLES[action] ?? NEUTRAL_BADGE,
       )}
     >
       {action}
@@ -82,81 +91,80 @@ function ActionBadge({ action }: { action: string }) {
 export default function AdminAuditTable({
   entries,
   total,
+  page,
+  pageSize,
+  params,
 }: {
   entries: AuditEntry[];
   total: number;
+  page: number;
+  pageSize: number;
+  /** Current URL filters — the pager and the tabs keep them. */
+  params: QueryParams;
 }) {
-  const [actionFilter, setActionFilter] = useState<string>("all");
-  const [actorSearch, setActorSearch] = useState("");
+  const actionFilter =
+    typeof params.action === "string" ? params.action : "all";
+  const actorSearch = typeof params.actor === "string" ? params.actor : "";
   const [selected, setSelected] = useState<AuditEntry | null>(null);
-
-  const allActions = useMemo(
-    () => Array.from(new Set(entries.map((e) => e.action))).sort(),
-    [entries],
-  );
-
-  const filtered = useMemo(
-    () =>
-      entries.filter((e) => {
-        if (actionFilter !== "all" && e.action !== actionFilter) return false;
-        if (actorSearch && !e.actor_email.toLowerCase().includes(actorSearch.toLowerCase()))
-          return false;
-        return true;
-      }),
-    [entries, actionFilter, actorSearch],
-  );
 
   return (
     <div className="space-y-6">
       <Card
         title="Activity trail"
         action={
-          <span className="flex items-center gap-2 text-xs text-slate-500">
-            <ScrollText size={14} className="text-teal" />
+          <span className="flex items-center gap-2 text-xs font-medium text-ink-2">
+            <ScrollText size={14} className="text-primary" />
             {total.toLocaleString("id-ID")} total events
           </span>
         }
       >
+        {/* Filters are URL state: Postgres does the filtering and the count. */}
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="flex flex-wrap gap-1 rounded-xl border border-ink-line p-1">
-            {(["all", ...allActions] as string[]).map((a) => (
-              <button
-                key={a}
-                type="button"
-                onClick={() => setActionFilter(a)}
-                className={clsx(
-                  "rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-semibold transition",
-                  actionFilter === a
-                    ? "bg-teal-soft text-teal"
-                    : "text-slate-400 hover:text-slate-200",
-                )}
-              >
-                {a === "all" ? "all" : a.replace(/_/g, " ")}
-              </button>
-            ))}
-          </div>
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-2.5 text-slate-500" />
-            <input
-              placeholder="Filter by actor email"
-              value={actorSearch}
-              onChange={(e) => setActorSearch(e.target.value)}
-              className="glass-input w-64 pl-8"
-            />
-          </div>
-          <span className="ml-auto text-xs text-slate-500">
-            {filtered.length} of {entries.length} shown
-          </span>
+          <FilterTabs
+            basePath="/admin/audit"
+            params={{ ...params, page: undefined }}
+            paramKey="action"
+            options={AUDIT_ACTIONS.map((a) => ({ value: a, label: a.replace(/_/g, " ") }))}
+          />
+          <form method="get" action="/admin/audit" className="flex items-center gap-2">
+            {actionFilter !== "all" ? (
+              <input type="hidden" name="action" value={actionFilter} />
+            ) : null}
+            <div className="relative">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3"
+              />
+              <input
+                name="actor"
+                defaultValue={actorSearch}
+                placeholder="Filter by actor email"
+                className="glass-input w-64 pl-9"
+              />
+            </div>
+            <button type="submit" className="btn-ghost">
+              Filter
+            </button>
+          </form>
         </div>
 
-        {filtered.length === 0 ? (
+        <PagerBar
+          basePath="/admin/audit"
+          params={params}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          label="events"
+        />
+
+        {entries.length === 0 ? (
           <EmptyState>
             No audit entries yet — actions taken in the dashboard will appear
             here. (If you just ran the migration, this is expected.)
           </EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-ink-line">
+            <table className="min-w-full divide-y divide-[var(--line-on-white)]">
               <thead>
                 <tr>
                   <th className="table-head">When</th>
@@ -167,27 +175,29 @@ export default function AdminAuditTable({
                   <th className="table-head">IP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-ink-line">
-                {filtered.map((e) => (
+              <tbody className="divide-y divide-[var(--line-on-white)]">
+                {entries.map((e) => (
                   <tr
                     key={e.id}
                     onClick={() => setSelected(e)}
-                    className="cursor-pointer hover:bg-white/5"
+                    className="cursor-pointer transition hover:bg-[var(--row-hover)]"
                   >
-                    <td className="table-cell whitespace-nowrap text-xs text-slate-400">
+                    <td className="table-cell whitespace-nowrap text-xs text-ink-2">
                       {fmtDate(e.created_at)}
                     </td>
-                    <td className="table-cell text-xs font-medium">{e.actor_email}</td>
+                    <td className="table-cell text-xs font-semibold text-ink">
+                      {e.actor_email}
+                    </td>
                     <td className="table-cell">
                       <ActionBadge action={e.action} />
                     </td>
-                    <td className="table-cell font-mono text-xs text-slate-400">
+                    <td className="table-cell font-mono text-xs text-ink-2">
                       {e.scope}
                     </td>
-                    <td className="table-cell max-w-md truncate text-sm text-slate-300">
+                    <td className="table-cell max-w-md truncate text-sm text-ink-soft">
                       {e.description}
                     </td>
-                    <td className="table-cell font-mono text-xs text-slate-500">
+                    <td className="table-cell font-mono text-xs text-ink-3">
                       {e.ip_address ?? "—"}
                     </td>
                   </tr>
@@ -196,23 +206,33 @@ export default function AdminAuditTable({
             </table>
           </div>
         )}
+
+        <Pagination
+          basePath="/admin/audit"
+          params={params}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          label="events"
+        />
       </Card>
 
       {selected ? (
         <div
-          className="fixed inset-0 z-40 flex justify-end bg-black/50"
+          className="fixed inset-0 z-40 flex justify-end bg-[#1E2230]/40 backdrop-blur-[2px]"
           onClick={() => setSelected(null)}
         >
           <aside
-            className="h-full w-full max-w-lg overflow-y-auto border-l border-ink-line bg-ink-soft p-6"
+            className="h-full w-full max-w-lg overflow-y-auto border-l border-ink-line bg-surface p-6 shadow-pop"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-6 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-50">Audit entry</h3>
+              <h3 className="font-display text-lg font-bold text-ink">Audit entry</h3>
               <button
                 type="button"
                 onClick={() => setSelected(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                className="rounded-xl p-1.5 text-ink-2 transition hover:bg-surface-2 hover:text-ink"
+                aria-label="Close"
               >
                 <X size={18} />
               </button>
@@ -230,20 +250,20 @@ export default function AdminAuditTable({
                 ] as const
               ).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4">
-                  <dt className="text-slate-500">{k}</dt>
-                  <dd className="text-right font-medium text-slate-200">{v}</dd>
+                  <dt className="text-ink-2">{k}</dt>
+                  <dd className="text-right font-medium text-ink">{v}</dd>
                 </div>
               ))}
             </dl>
 
-            <p className="mt-6 rounded-xl border border-ink-line bg-ink/80 p-4 text-sm text-slate-300">
+            <p className="mt-6 rounded-2xl border border-ink-line bg-surface-2 p-4 text-sm text-ink-soft">
               {selected.description}
             </p>
 
-            <h4 className="mb-2 mt-8 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <h4 className="mb-2 mt-8 text-xs font-bold uppercase tracking-wider text-ink-2">
               Metadata
             </h4>
-            <pre className="max-h-96 overflow-auto rounded-xl border border-ink-line bg-ink/80 p-4 font-mono text-xs text-slate-300">
+            <pre className="max-h-96 overflow-auto rounded-2xl border border-ink-line bg-surface-2 p-4 font-mono text-xs text-ink-soft">
               {selected.metadata && Object.keys(selected.metadata).length > 0
                 ? JSON.stringify(selected.metadata, null, 2)
                 : "No metadata recorded for this entry."}
@@ -252,13 +272,13 @@ export default function AdminAuditTable({
         </div>
       ) : null}
 
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-ink-3">
         Need the raw table? Query{" "}
-        <code className="font-mono text-slate-400">public.admin_audit_log</code>{" "}
+        <code className="font-mono text-ink-2">public.admin_audit_log</code>{" "}
         in the Supabase SQL editor —{" "}
         <Link
           href="https://supabase.com/docs/guides/database/overview"
-          className="text-teal hover:underline"
+          className="font-semibold text-primary-deep hover:underline"
         >
           docs
         </Link>

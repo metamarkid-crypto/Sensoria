@@ -18,7 +18,7 @@ export function Card({
       {(title || action) && (
         <header className="mb-4 flex items-center justify-between gap-3">
           {typeof title === "string" ? (
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+            <h2 className="font-display text-[17px] font-bold tracking-tight text-ink">
               {title}
             </h2>
           ) : (
@@ -46,31 +46,31 @@ export function StatCard({
   return (
     <div
       className={clsx(
-        "glass-card p-5",
-        accent && "border-teal/40 bg-teal-soft/40",
+        "glass-card relative overflow-hidden p-5 transition hover:-translate-y-0.5 hover:shadow-panel",
+        accent && "border-primary-line bg-primary-soft/65",
       )}
     >
-      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-        {label}
+      <p className="text-[13px] font-medium text-ink-2">{label}</p>
+      <p className="mt-2.5 font-display text-[26px] font-bold leading-tight tracking-tight text-ink tabular-nums">
+        {value}
       </p>
-      <p className="mt-2 text-3xl font-bold text-slate-50">{value}</p>
-      {sub ? <p className="mt-1 text-xs text-slate-400">{sub}</p> : null}
+      {sub ? <p className="mt-1.5 text-xs font-medium text-ink-3">{sub}</p> : null}
     </div>
   );
 }
 
 const TX_STYLES: Record<TransactionStatus, string> = {
-  pending: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  paid: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  failed: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  refunded: "bg-violet-500/15 text-violet-300 border-violet-500/30",
+  pending: "bg-[var(--amber-tint)] text-[var(--amber-strong)] border-[var(--amber-line)]",
+  paid: "bg-[var(--green-050)] text-[var(--green-strong)] border-[var(--green-line)]",
+  failed: "bg-[var(--red-tint)] text-[var(--red-strong)] border-[var(--red-line)]",
+  refunded: "bg-[var(--primary-050)] text-[var(--primary-strong)] border-[var(--primary-line)]",
 };
 
 export function TransactionBadge({ status }: { status: TransactionStatus }) {
   return (
     <span
       className={clsx(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize",
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11.5px] font-bold capitalize",
         TX_STYLES[status],
       )}
     >
@@ -80,17 +80,17 @@ export function TransactionBadge({ status }: { status: TransactionStatus }) {
 }
 
 const SUB_STYLES: Record<SubscriptionStatus, string> = {
-  trial: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  active: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  expired: "bg-slate-500/15 text-slate-400 border-slate-500/30",
-  cancelled: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+  trial: "bg-[var(--blue-tint)] text-[var(--blue-strong)] border-[var(--blue-line)]",
+  active: "bg-[var(--green-050)] text-[var(--green-strong)] border-[var(--green-line)]",
+  expired: "bg-[var(--chip)] text-[var(--ink-2)] border-[var(--line-on-cream)]",
+  cancelled: "bg-[var(--red-tint)] text-[var(--red-strong)] border-[var(--red-line)]",
 };
 
 export function SubscriptionBadge({ status }: { status: SubscriptionStatus }) {
   return (
     <span
       className={clsx(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize",
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11.5px] font-bold capitalize",
         SUB_STYLES[status],
       )}
     >
@@ -101,7 +101,7 @@ export function SubscriptionBadge({ status }: { status: SubscriptionStatus }) {
 
 export function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-ink-line px-6 py-10 text-center text-sm text-slate-500">
+    <div className="rounded-2xl border border-dashed border-ink-line bg-surface-2 px-6 py-10 text-center text-sm font-medium text-ink-2">
       {children}
     </div>
   );
@@ -119,5 +119,6 @@ export const fmtDate = (iso: string | null | undefined) =>
     ? new Intl.DateTimeFormat("id-ID", {
         dateStyle: "medium",
         timeStyle: "short",
+        timeZone: "Asia/Jakarta",
       }).format(new Date(iso))
     : "—";

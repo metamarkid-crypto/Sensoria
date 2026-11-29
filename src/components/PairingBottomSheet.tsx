@@ -115,28 +115,27 @@ export default function PairingBottomSheet({ isVisible, onClose }: Props) {
         setParentLinksResolved(Boolean(link));
 
         if (link) {
-          // Remote truth wins over local state: a linked parent never sees
-          // the link form again (ONE-child rule), even after a reinstall.
-          setPairingCode(null as any);
-          const { data: profile } = await supabase
-            .from('child_profiles')
-            .select('*')
-            .eq('device_id', link.child_device_id)
-            .maybeSingle();
+          const [{ data: childDev }, { data: profile }] = await Promise.all([
+            supabase
+              .from('devices')
+              .select('pairing_code')
+              .eq('id', link.child_device_id)
+              .maybeSingle(),
+            supabase
+              .from('child_profiles')
+              .select('*')
+              .eq('device_id', link.child_device_id)
+              .maybeSingle(),
+          ]);
           if (cancelled) return;
+          if (childDev?.pairing_code) {
+            setPairingCode(childDev.pairing_code);
+          }
           setParentChildName(profile?.nickname || profile?.full_name || null);
           if (profile) {
             setChildProfile(buildChildProfileFromRow(profile, childProfile, link.child_device_id));
-            // Mirror the child's saved settings into THIS device's store too:
-            // otherwise a fresh parent install shows the parent's old defaults
-            // in Appearance/Voice while the child already has different values
-            // (and the next edit would then write those stale defaults back).
             useAACStore.getState().applySettingsPatch(profile.settings ?? {});
           }
-          // Sync the canonical role label (Ibu/Ayah/...) from family_links —
-          // a reinstalled or long-open session kept the stale 'Orang Tua'
-          // default, so chat bubbles labeled THIS parent wrong until they
-          // re-linked manually. DB is the source of truth.
           if (link.parent_label) {
             setLocalParentName(link.parent_label);
           }
@@ -147,13 +146,20 @@ export default function PairingBottomSheet({ isVisible, onClose }: Props) {
       };
     }
 
-    // ── Child mode: keep the linked-parent list live ────────────────────────
+    // ── Child mode: keep the linked-parent list & slot cap live ─────────────
     let channel: any = null;
     if (role === 'Child') {
       channel = supabase.channel('family_links_updates_sheet')
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'family_links', filter: `child_device_id=eq.${deviceId}` },
+          () => {
+            void refreshChildSlotState();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'devices', filter: `id=eq.${deviceId}` },
           () => {
             void refreshChildSlotState();
           }
@@ -198,7 +204,11 @@ export default function PairingBottomSheet({ isVisible, onClose }: Props) {
     } catch (e) {
       setSlotFlow('plans');
       const code = e instanceof Error ? e.message : '';
-      const localized = code === 'PAYMENT_SERVER_TIMEOUT' || code === 'CHECKOUT_NO_QRIS';
+      const localized =
+        code === 'PAYMENT_SERVER_TIMEOUT' ||
+        code === 'CHECKOUT_NO_QRIS' ||
+        code === 'QRIS_SIGNATURE_REJECTED' ||
+        code === 'QRIS_API_SECRET_MISSING';
       Toast.show({
         type: 'error',
         text1: t('common.failed'),

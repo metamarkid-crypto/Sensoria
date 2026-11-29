@@ -85,6 +85,7 @@ export const fetchActiveSlotPlans = async (): Promise<SlotPackRow[]> => {
       .select('*')
       .eq('is_active', true)
       .eq('kind', 'slots')
+      .eq('currency', 'IDR')
       .order('slot_count', { ascending: true })
       .order('price', { ascending: true });
 

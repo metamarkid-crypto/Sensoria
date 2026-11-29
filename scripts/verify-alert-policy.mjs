@@ -74,5 +74,17 @@ check('parent + mirrored visual flag: still speaks', planIncomingAlert({ ...base
   reason: 'background',
 });
 
+// 5 — izin notifikasi OS ditolak: tidak ada banner & tidak ada suara notif
+check('OS permission denied (background): silent & no banner', planIncomingAlert({ ...base, osPermissionGranted: false }), {
+  showBanner: false,
+  speak: false,
+  reason: 'permission-denied',
+});
+check('OS permission denied (foreground): silent & no banner', planIncomingAlert({ ...base, appActive: true, osPermissionGranted: false }), {
+  showBanner: false,
+  speak: false,
+  reason: 'permission-denied',
+});
+
 console.log(failures === 0 ? '\nALL ALERT POLICY CHECKS PASS' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

@@ -109,7 +109,7 @@ function listen(app) {
 function signedReq(server, method, path, { body, raw = null, contentType = 'application/json' } = {}) {
   const payload = raw !== null ? raw : Buffer.from(JSON.stringify(body ?? {}), 'utf8');
   const stamp = Math.floor(Date.now() / 1000);
-  const sig = signPayload(payload.toString('utf8'), 'test-secret-internal', stamp);
+  const sig = signPayload(payload, 'test-secret-internal', stamp);
   return new Promise((resolve, reject) => {
     const r = http.request(
       {

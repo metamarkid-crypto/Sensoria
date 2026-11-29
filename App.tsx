@@ -9,7 +9,6 @@ import { useAACStore } from './src/store/useAACStore';
 import { subscribeEntitlementRealtime } from './src/services/db/entitlementRealtime';
 import { flushPendingMessages, flushCloudOps } from './src/services/db/supabase';
 import SplashGate from './src/components/SplashGate';
-import AppUpdateGate from './src/components/AppUpdateGate';
 import SettingsSyncBridge from './src/components/SettingsSyncBridge';
 import MessageAlertBridge from './src/components/MessageAlertBridge';
 
@@ -226,7 +225,6 @@ function App() {
         <AppNavigator />
       </Sentry.ErrorBoundary>
       <SplashGate />
-      <AppUpdateGate />
       <Toast config={toastConfig} />
     </SafeAreaProvider>
   );

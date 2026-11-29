@@ -1,4 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/server";
+import { rangePage } from "@/lib/paging";
+import { sanitizePostgrestSearch } from "@/lib/postgrest";
 import type { TransactionRow } from "@/lib/types";
 
 export interface TxListRow {
@@ -23,54 +25,225 @@ export interface TxStats {
   paid: number;
   failed: number;
   volumePaid: number;
-  /** Total money refunded across the listed transactions. */
+  /** Total money refunded across the ledger. */
   refunded: number;
   /** volumePaid − refunded — the money that actually stayed. */
   netSettledVolume: number;
 }
 
-/**
- * Newest-first ledger (capped at 500 rows for the browser table).
- * Joins plan names + child pairing codes through the FK relationships,
- * plus the refund totals from the refunds ledger
- * (supabase/migrations/20260913_manual_refunds.sql).
- */
-export async function getTransactions(): Promise<{
+/** Rows per page for the ledger table. */
+export const TX_PAGE_SIZE = 10;
+
+export interface TxQuery {
+  page?: number;
+  pageSize?: number;
+  /** pending | paid | failed | refunded — anything else means "all". */
+  status?: string;
+  /** Free text: transaction ref, plan name, or a full device UUID. */
+  q?: string;
+  /** YYYY-MM-DD — only rows created on/after this day. */
+  from?: string;
+}
+
+export interface TxPage {
   rows: TxListRow[];
   stats: TxStats;
-}> {
-  const db = createServiceClient();
+  total: number;
+  page: number;
+  pageSize: number;
+  refundsColumnMissing: boolean;
+}
 
-  // Prefer the refunds-aware shape (20260913_manual_refunds.sql). If that
-  // migration has not been applied yet the refunded_at column is missing
-  // (PG 42703) — fall back to the legacy select so the page keeps working
-  // with refundedTotal = 0 until the migration runs.
-  let raw: Array<Record<string, unknown>>;
-  let refundsColumnMissing = false;
-  const withRefunds = await db
-    .from("transactions")
-    .select(
-      "id, transaction_ref, child_device_id, amount, currency, status, payment_gateway, raw_payload, paid_at, refunded_at, created_at, plans(name)",
-    )
-    .order("created_at", { ascending: false })
-    .limit(500);
-  if (!withRefunds.error) {
-    raw = (withRefunds.data ?? []) as Array<Record<string, unknown>>;
-  } else {
-    const legacy = await db
+const STATUSES = new Set(["pending", "paid", "failed", "refunded"]);
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Fallback stats (RPC missing) — bounded scan of the newest rows. */
+const FALLBACK_STATS_SCAN = 5000;
+let hasAdminTxStatsRpc: boolean | null = null;
+
+async function loadStats(
+  db: ReturnType<typeof createServiceClient>,
+): Promise<TxStats> {
+  if (hasAdminTxStatsRpc !== false) {
+    const rpc = await db.rpc("admin_tx_stats");
+    if (!rpc.error && rpc.data) {
+      hasAdminTxStatsRpc = true;
+      const row = (Array.isArray(rpc.data) ? rpc.data[0] : rpc.data) as
+        | Record<string, unknown>
+        | null;
+      if (row) {
+        const volumePaid = Number(row.volume_paid ?? 0);
+        const refunded = Number(row.refunded_amount ?? 0);
+        return {
+          pending: Number(row.pending ?? 0),
+          paid: Number(row.paid ?? 0),
+          failed: Number(row.failed ?? 0),
+          volumePaid,
+          refunded,
+          netSettledVolume: volumePaid - refunded,
+        };
+      }
+    } else if (rpc.error && (rpc.error.code === "PGRST202" || rpc.error.code === "42883")) {
+      hasAdminTxStatsRpc = false;
+    }
+  }
+
+  // Fallback: head counts + bounded amount & refunds scan until RPC lands.
+  const [pending, paid, failed, amounts, refundRows] = await Promise.all([
+    db.from("transactions").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    db.from("transactions").select("id", { count: "exact", head: true }).eq("status", "paid"),
+    db.from("transactions").select("id", { count: "exact", head: true }).eq("status", "failed"),
+    db
       .from("transactions")
-      .select(
-        "id, transaction_ref, child_device_id, amount, currency, status, payment_gateway, raw_payload, paid_at, created_at, plans(name)",
-      )
-      .order("created_at", { ascending: false })
-      .limit(500);
-    if (legacy.error) throw legacy.error;
-    raw = (legacy.data ?? []) as Array<Record<string, unknown>>;
+      .select("amount")
+      .in("status", ["paid", "refunded"])
+      .limit(FALLBACK_STATS_SCAN),
+    db.from("refunds").select("amount").limit(FALLBACK_STATS_SCAN),
+  ]);
+
+  const volumePaid = ((amounts.data ?? []) as Array<{ amount: number }>).reduce(
+    (s, r) => s + Number(r.amount ?? 0),
+    0,
+  );
+  const refunded = refundRows.error
+    ? 0
+    : ((refundRows.data ?? []) as Array<{ amount: number }>).reduce(
+        (s, r) => s + Number(r.amount ?? 0),
+        0,
+      );
+
+  return {
+    pending: pending.count ?? 0,
+    paid: paid.count ?? 0,
+    failed: failed.count ?? 0,
+    volumePaid,
+    refunded,
+    netSettledVolume: volumePaid - refunded,
+  };
+}
+
+interface ResolvedFilter {
+  status?: TransactionRow["status"];
+  q: string;
+  /** `plans.id` values whose name matched `q` (joined in the OR-set by id). */
+  planIds: string[];
+  from?: string;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+async function resolveFilter(
+  db: ReturnType<typeof createServiceClient>,
+  opts: TxQuery,
+): Promise<ResolvedFilter> {
+  const statusRaw = (opts.status ?? "").toLowerCase();
+  const status = STATUSES.has(statusRaw)
+    ? (statusRaw as TransactionRow["status"])
+    : undefined;
+  const q = sanitizePostgrestSearch(opts.q ?? "");
+
+  let planIds: string[] = [];
+  if (q) {
+    const { data: plans } = await db
+      .from("plans")
+      .select("id")
+      .ilike("name", `%${q}%`)
+      .limit(25);
+    planIds = ((plans ?? []) as Array<{ id: string }>).map((p) => p.id);
+  }
+
+  const from = DATE_RE.test(opts.from ?? "") ? opts.from : undefined;
+  return { status, q, planIds, from };
+}
+
+/** Filtered, newest-first query — shared by the table page and the CSV export. */
+function txQuery<T extends string>(
+  db: ReturnType<typeof createServiceClient>,
+  f: ResolvedFilter,
+  columns: T,
+) {
+  let query = db.from("transactions").select(columns, { count: "exact" });
+  if (f.status) query = query.eq("status", f.status);
+  if (f.from) query = query.gte("created_at", `${f.from}T00:00:00+07:00`);
+  if (f.q) {
+    const ors = [`transaction_ref.ilike.%${f.q}%`];
+    if (UUID_RE.test(f.q)) ors.push(`child_device_id.eq.${f.q}`);
+    if (f.planIds.length > 0) ors.push(`plan_id.in.(${f.planIds.join(",")})`);
+    query = query.or(ors.join(","));
+  }
+  return query.order("created_at", { ascending: false });
+}
+
+/** Same filters as `txQuery`, but head-only — used to clamp an overshooting
+ * `?page=` to the real last page (see rangePage). */
+async function countTransactions(
+  db: ReturnType<typeof createServiceClient>,
+  f: ResolvedFilter,
+): Promise<number> {
+  let query = db.from("transactions").select("id", { count: "exact", head: true });
+  if (f.status) query = query.eq("status", f.status);
+  if (f.from) query = query.gte("created_at", `${f.from}T00:00:00+07:00`);
+  if (f.q) {
+    const ors = [`transaction_ref.ilike.%${f.q}%`];
+    if (UUID_RE.test(f.q)) ors.push(`child_device_id.eq.${f.q}`);
+    if (f.planIds.length > 0) ors.push(`plan_id.in.(${f.planIds.join(",")})`);
+    query = query.or(ors.join(","));
+  }
+  const { count, error } = await query;
+  if (error) throw error;
+  return count ?? 0;
+}
+
+const COLS_WITH_REFUNDS =
+  "id, transaction_ref, child_device_id, amount, currency, status, payment_gateway, raw_payload, paid_at, refunded_at, created_at, plans(name)";
+const COLS_LEGACY =
+  "id, transaction_ref, child_device_id, amount, currency, status, payment_gateway, raw_payload, paid_at, created_at, plans(name)";
+const COLS_EXPORT =
+  "transaction_ref, child_device_id, amount, currency, status, payment_gateway, paid_at, created_at, plans(name)";
+
+export async function getTransactionsPage(opts: TxQuery = {}): Promise<TxPage> {
+  const db = createServiceClient();
+  const pageSize = Math.min(Math.max(opts.pageSize ?? TX_PAGE_SIZE, 1), 100);
+  const page = Math.max(1, Math.floor(opts.page ?? 1));
+  const filter = await resolveFilter(db, opts);
+
+  // rangePage() clamps an out-of-range ?page= to the last real page instead of
+  // letting PostgREST's 416 (PGRST103) throw, and hands back the page it served.
+  const pagedAttempt = (columns: string) =>
+    rangePage<Record<string, unknown>>({
+      page,
+      pageSize,
+      fetchRange: (lo, hi) =>
+        txQuery(db, filter, columns).range(lo, hi) as unknown as PromiseLike<{
+          data: Array<Record<string, unknown>> | null;
+          count?: number | null;
+          error: { code?: string; message: string } | null;
+        }>,
+      countRows: () => countTransactions(db, filter),
+    });
+
+  let raw: Array<Record<string, unknown>> = [];
+  let total = 0;
+  let effectivePage = page;
+  let refundsColumnMissing = false;
+
+  try {
+    const withRefunds = await pagedAttempt(COLS_WITH_REFUNDS);
+    raw = withRefunds.rows;
+    total = withRefunds.total;
+    effectivePage = withRefunds.page;
+  } catch {
+    // Refund columns not migrated yet → retry on the legacy column set
+    // (a real failure there throws with its own message).
+    const legacy = await pagedAttempt(COLS_LEGACY);
+    raw = legacy.rows;
+    total = legacy.total;
+    effectivePage = legacy.page;
     refundsColumnMissing = true;
   }
 
-  // One round-trip for every refund belonging to the listed transactions
-  // (tolerates the refunds table not existing yet).
+  // Refund totals for this page only (tolerates the refunds table missing).
   const refs = raw.map((r) => r.transaction_ref as string);
   const refundedByRef = new Map<string, number>();
   if (!refundsColumnMissing && refs.length > 0) {
@@ -105,19 +278,73 @@ export async function getTransactions(): Promise<{
     refundedTotal: refundedByRef.get(r.transaction_ref as string) ?? 0,
   }));
 
-  const volumePaid = rows
-    .filter((r) => r.status === "paid" || r.status === "refunded")
-    .reduce((s, r) => s + r.amount, 0);
-  const refundedTotal = rows.reduce((s, r) => s + r.refundedTotal, 0);
+  const stats = await loadStats(db);
 
-  const stats: TxStats = {
-    pending: rows.filter((r) => r.status === "pending").length,
-    paid: rows.filter((r) => r.status === "paid").length,
-    failed: rows.filter((r) => r.status === "failed").length,
-    volumePaid,
-    refunded: refundedTotal,
-    netSettledVolume: volumePaid - refundedTotal,
+  return {
+    rows,
+    stats,
+    total,
+    page: effectivePage,
+    pageSize,
+    refundsColumnMissing,
   };
+}
 
-  return { rows, stats };
+/** Hard cap on a CSV export — one request must not stream the whole ledger. */
+export const TX_EXPORT_LIMIT = 20000;
+
+function csvCell(value: unknown): string {
+  return `"${String(value ?? "").replaceAll('"', '""')}"`;
+}
+
+/**
+ * The SAME filters as the table, but every matching row (up to the cap) instead
+ * of page N — the Export button used to dump whatever the browser held, which
+ * after server pagination would silently mean "current 10 rows".
+ */
+export async function exportTransactionsCsv(opts: TxQuery = {}): Promise<{
+  csv: string;
+  rows: number;
+  truncated: boolean;
+}> {
+  const db = createServiceClient();
+  const filter = await resolveFilter(db, opts);
+
+  const res = await txQuery(db, filter, COLS_EXPORT).limit(TX_EXPORT_LIMIT);
+  if (res.error) throw res.error;
+  const raw = (res.data ?? []) as Array<Record<string, unknown>>;
+  const header = [
+    "transaction_ref",
+    "child_device_id",
+    "plan",
+    "amount",
+    "currency",
+    "status",
+    "gateway",
+    "created_at",
+    "paid_at",
+  ].join(",");
+  const body = raw
+    .map((r) =>
+      [
+        r.transaction_ref,
+        r.child_device_id,
+        ((r.plans as { name?: string } | null) ?? null)?.name ?? "",
+        r.amount,
+        r.currency,
+        r.status,
+        r.payment_gateway,
+        r.created_at,
+        r.paid_at,
+      ]
+        .map(csvCell)
+        .join(","),
+    )
+    .join("\n");
+
+  return {
+    csv: `${header}\n${body}`,
+    rows: raw.length,
+    truncated: raw.length >= TX_EXPORT_LIMIT,
+  };
 }

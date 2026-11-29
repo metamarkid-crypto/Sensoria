@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getAdminOrNull, OwnerRequiredError } from "@/lib/auth";
+import { getAdminOrNull, requirePermission } from "@/lib/auth";
+import { canAccessPage } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 
 /**
@@ -56,6 +57,7 @@ export async function getAboutContentAction(): Promise<{ ok: boolean; data?: Abo
   try {
     const admin = await getAdminOrNull();
     if (!admin) return { ok: false, message: "Unauthorized" };
+    if (!canAccessPage(admin, "about")) return { ok: false, message: "Forbidden" };
     const db = createServiceClient();
     const { data, error } = await db
       .from("app_content")
@@ -117,9 +119,7 @@ function validate(input: AboutPayload): string | null {
 export async function updateAboutContentAction(
   input: AboutPayload,
 ): Promise<{ ok: boolean; message: string }> {
-  const admin = await getAdminOrNull();
-  if (!admin) return { ok: false, message: "Unauthorized" };
-  if (admin.role !== "owner") throw new OwnerRequiredError();
+  const admin = await requirePermission("about");
 
   const validation = validate(input);
   if (validation) return { ok: false, message: validation };

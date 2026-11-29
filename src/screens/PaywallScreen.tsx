@@ -62,25 +62,17 @@ export default function PaywallScreen() {
   const navigation = useNavigation<any>();
   const { t, language } = useTranslation();
   const deviceId = useAACStore((s) => s.deviceId);
+  const role = useAACStore((s) => s.role);
+  const childProfile = useAACStore((s) => s.childProfile);
   const premium = useAACStore((s) => s.premium);
   const refreshEntitlement = useAACStore((s) => s.refreshEntitlement);
 
-  // --- Data (kill-switch is SHARED store state, refreshed on boot/foreground;
-  //     fails safe: unknown state ⇒ review mode, never pricing) ---
   const [booting, setBooting] = useState(true);
   const webPaymentActive = useAACStore((s) => s.webPaymentActive);
   const webPaymentLoaded = useAACStore((s) => s.webPaymentLoaded);
-
-  // --- Browser checkout flow ---
   const [stage, setStage] = useState<FlowStage>('idle');
-
-  // Renewal mode: a premium user pressing the Upgrade/Perpanjang CTA on the
-  // success view re-enters the checkout flow (normally that view has no exit
-  // into it — it renders whenever isPremium && stage === 'idle').
   const [renewalMode, setRenewalMode] = useState(false);
 
-  // Re-check entitlement when the app comes back to the foreground while a
-  // checkout session is out in the browser (user paid → premium flips on).
   const appStateSub = useRef<{ remove: () => void } | null>(null);
   useEffect(() => {
     if (stage !== 'waiting') {
@@ -97,7 +89,7 @@ export default function PaywallScreen() {
   }, [stage]);
 
   const load = useCallback(async () => {
-    if (!webPaymentLoaded) return; // kill-switch not resolved yet
+    if (!webPaymentLoaded) return;
     setBooting(false);
   }, [webPaymentLoaded]);
 
@@ -107,32 +99,29 @@ export default function PaywallScreen() {
 
   const goBack = () => navigation.goBack();
 
-  /**
-   * Open the SYSTEM BROWSER on the backend checkout page.
-   *
-   * Session = POST /api/checkout-session (HMAC) → { url: /pay/<token> } where
-   * the token is a short-lived signature binding the checkout to THIS child's
-   * uuid + the app language. Plan & provider selection happen ON THE PAGE —
-   * the app never lists prices again.
-   */
   const handleOpenBrowser = async () => {
-    if (!deviceId) {
+    const targetChildId =
+      role === 'Parent'
+        ? childProfile?.device_id ?? premium.linkedChildIds?.[0] ?? deviceId
+        : deviceId;
+    if (!targetChildId) {
       Toast.show({ type: 'error', text1: t('common.failed'), text2: t('paywall.toastAccountNotReady'), position: 'top' });
       return;
     }
     setStage('requesting');
     try {
-      const session = await createCheckoutSession(deviceId, language);
+      const session = await createCheckoutSession(targetChildId, language);
       setStage('waiting');
-      // Custom Tab closes itself when the checkout page redirects to
-      // sensoria://pay-result (paid/expired) or the user dismisses it.
-      await WebBrowser.openAuthSessionAsync(session.url, PAY_RESULT_URL, { enableBarCollapsing: true });
+      const result = await WebBrowser.openAuthSessionAsync(session.url, PAY_RESULT_URL, { enableBarCollapsing: true });
       await refreshEntitlement();
       const isPremiumNow = useAACStore.getState().premium.isPremium;
       if (isPremiumNow) {
         Toast.show({ type: 'success', text1: t('paywall.toastPaid'), text2: t('paywall.toastPaidDesc'), position: 'top' });
         setStage('idle');
         setTimeout(goBack, 900);
+      } else if (result.type === 'success' && result.url?.includes('status=expired')) {
+        setStage('idle');
+        Toast.show({ type: 'info', text1: t('common.failed'), text2: t('paywall.toastExpiredDesc'), position: 'top' });
       } else if (useAACStore.getState().webPaymentActive) {
         setStage('waiting');
       } else {

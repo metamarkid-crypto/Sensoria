@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { ShieldCheck } from "lucide-react";
 import { signInAction } from "./actions";
 
@@ -6,11 +5,13 @@ const ERRORS: Record<string, string> = {
   missing: "Email and password are required.",
   invalid: "Invalid credentials, or this email is not an admin yet.",
   denied: "Access denied — this account is not on the admin allowlist.",
+  expired: "Your session ended. Sign in again to continue.",
+  no_password:
+    "No password is set for this account yet — ask the dashboard Owner to set one.",
   rate_limited:
     "Too many failed attempts. Try again in a few minutes — further attempts are temporarily blocked.",
-  weak_password:
-    "This password is weak or appears in known data leaks — reset it to a long, unique passphrase before signing in.",
-  mfa: "Second factor required — verify your authenticator app to continue.",
+  server:
+    "The dashboard could not complete the sign-in just now. Try again in a moment; if it keeps failing, check the server logs.",
 };
 
 export default async function LoginPage({
@@ -23,24 +24,25 @@ export default async function LoginPage({
   const errorMsg = errorKey ? ERRORS[errorKey] ?? "Something went wrong." : null;
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="glass-card w-full max-w-sm p-8">
-        <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-soft text-teal">
-            <ShieldCheck size={28} />
+    <main className="flex min-h-screen items-center justify-center bg-cream px-4 py-8">
+      <div className="w-full max-w-[440px] rounded-[22px] border border-[var(--card-border)] bg-surface p-7 shadow-panel">
+        <div className="mb-6 flex items-center gap-3.5">
+          <div
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[15px] text-white shadow-nav"
+            style={{ background: "var(--grad-accent)" }}
+          >
+            <ShieldCheck size={24} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-50">
-              Sensoria Admin
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              aacsensoria.id control plane
+            <h1 className="font-display text-xl font-bold text-ink">Sensoria Admin</h1>
+            <p className="mt-0.5 text-[13px] text-ink-2">
+              aacsensoria.id control plane · Masuk untuk melanjutkan
             </p>
           </div>
         </div>
 
         {errorMsg ? (
-          <p className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
+          <p className="mb-4 rounded-[12px] border border-[var(--red-line)] bg-[var(--red-tint)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--red-strong)]">
             {errorMsg}
           </p>
         ) : null}
@@ -49,7 +51,7 @@ export default async function LoginPage({
           <div>
             <label
               htmlFor="email"
-              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400"
+              className="mb-1.5 block text-[12.5px] font-semibold text-ink-soft"
             >
               Email
             </label>
@@ -66,9 +68,9 @@ export default async function LoginPage({
           <div>
             <label
               htmlFor="password"
-              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400"
+              className="mb-1.5 block text-[12.5px] font-semibold text-ink-soft"
             >
-              Password
+              Sandi
             </label>
             <input
               id="password"
@@ -80,8 +82,8 @@ export default async function LoginPage({
               className="glass-input"
             />
           </div>
-          <button type="submit" className="btn-teal w-full justify-center">
-            Sign in
+          <button type="submit" className="btn-primary w-full">
+            Masuk
           </button>
         </form>
       </div>

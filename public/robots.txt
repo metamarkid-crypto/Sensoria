@@ -1,0 +1,8 @@
+# robots.txt — aacsensoria.id
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /partner/
+Disallow: /_next/
+
+Sitemap: https://aacsensoria.id/sitemap.xml

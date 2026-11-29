@@ -105,6 +105,8 @@ export const en: Record<TranslationKey, string> = {
   'aac.catAnimal': 'Animals',
   'aac.catClothing': 'Clothing',
   'aac.catColor': 'Colors',
+  'aac.catQuestion': 'Questions',
+  'aac.catGrammar': 'Grammar',
   'aac.softLock': 'Please ask Mom/Dad to reactivate it from their phone!',
   'aac.wordOptionsTitle': 'Word Settings',
   'aac.optionVoice': 'Change / Refresh Voice',
@@ -205,6 +207,7 @@ export const en: Record<TranslationKey, string> = {
   'paywall.browserReopen': 'Reopen Payment Page',
   'paywall.toastBrowserFailedTitle': 'Browser Unavailable',
   'paywall.toastBrowserFailed': 'Could not open the payment page. Make sure a browser is installed.',
+  'paywall.toastExpiredDesc': 'Payment session expired. Please start a new transaction.',
 
   // ── Parent Strict Lock ────────────────────────────────────────────────────
   'lock.offlineTitle': 'Connection Lost',

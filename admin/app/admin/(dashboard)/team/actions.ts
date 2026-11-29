@@ -2,21 +2,24 @@
 
 import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getAdminOrNull, requireOwner, normalizeAdminRole, type AdminRole } from "@/lib/auth";
+import {
+  getAdminOrNull,
+  requireOwner,
+  normalizeAdminRole,
+  isAuthzError,
+  type AdminRole,
+} from "@/lib/auth";
+import { canAccessPage } from "@/lib/permissions";
+import {
+  ROLE_SLUG_RE,
+  sanitizeCapabilityList,
+  sanitizePageList,
+} from "@/lib/permissions";
+import { listAdminRoles } from "@/lib/roles";
+import { hashPassword, passwordProblem, passwordProblemMessage } from "@/lib/password";
+import { revokeSessions } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
-
-/**
- * Admin team management — /admin/team.
- *
- * Access model:
- *  • Every allowlisted admin can VIEW the team roster.
- *  • Owner-only: invite, change role, remove. (Support helps users, not
- *    the admin team itself.)
- *
- * The single-Owner invariant is enforced twice: the UI refuses destructive
- * changes to the last Owner, and the DB trigger
- * (20260913_admin_roles.sql → enforce_single_owner) is the final backstop.
- */
+import { rangePage } from "@/lib/paging";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -24,207 +27,435 @@ export interface TeamMember {
   email: string;
   role: AdminRole;
   createdAt: string;
-  /** Null when the member has never completed a login (e.g. invite pending). */
   lastSignInAt: string | null;
+  hasPassword: boolean;
+  mustChangePassword: boolean;
 }
 
-/** Roster + last sign-in. Visible to every admin (Support included). */
-export async function getTeam(): Promise<{ members: TeamMember[]; error?: string }> {
+export async function getTeam({
+  page = 1,
+  pageSize = 10,
+}: { page?: number; pageSize?: number } = {}): Promise<{
+  members: TeamMember[];
+  total: number;
+  page: number;
+  pageSize: number;
+  error?: string;
+}> {
   const admin = await getAdminOrNull();
-  if (!admin) return { members: [], error: "Unauthorized" };
+  if (!admin || !canAccessPage(admin, "team")) {
+    return { members: [], total: 0, page, pageSize, error: "Unauthorized" };
+  }
 
   const db = createServiceClient();
-  const { data, error } = await db
-    .from("admin_users")
-    .select("email, role, created_at")
-    .order("created_at", { ascending: true });
-  if (error) return { members: [], error: error.message };
 
-  // last_sign_in_at lives in auth.users, not admin_users — join by email.
-  const { data: usersData } = await db.auth.admin.listUsers({ perPage: 200 });
-  const lastSeen = new Map<string, string>();
-  for (const u of usersData?.users ?? []) {
-    if (u.email && u.last_sign_in_at) {
-      lastSeen.set(u.email.toLowerCase(), u.last_sign_in_at);
-    }
+  let paged: {
+    rows: Array<{
+      email: string;
+      role: string | null;
+      created_at: string;
+      last_login_at: string | null;
+      password_hash: string | null;
+      must_change_password: boolean | null;
+    }>;
+    total: number;
+    page: number;
+  };
+  try {
+    paged = await rangePage({
+      page,
+      pageSize,
+      fetchRange: (lo, hi) =>
+        db
+          .from("admin_users")
+          .select(
+            "email, role, created_at, last_login_at, password_hash, must_change_password",
+            { count: "exact" },
+          )
+          .order("created_at", { ascending: true })
+          .range(lo, hi),
+      countRows: async () => {
+        const { count, error } = await db
+          .from("admin_users")
+          .select("email", { count: "exact", head: true });
+        if (error) throw error;
+        return count ?? 0;
+      },
+    });
+  } catch (err) {
+    return {
+      members: [],
+      total: 0,
+      page,
+      pageSize,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 
   return {
-    members: (data ?? []).map((r) => ({
+    total: paged.total,
+    page: paged.page,
+    pageSize,
+    members: (paged.rows ?? []).map((r) => ({
       email: String(r.email),
       role: normalizeAdminRole(r.role),
       createdAt: String(r.created_at),
-      lastSignInAt: lastSeen.get(String(r.email).toLowerCase()) ?? null,
+      lastSignInAt: r.last_login_at ? String(r.last_login_at) : null,
+      hasPassword: Boolean(r.password_hash),
+      mustChangePassword: r.must_change_password === true,
     })),
   };
 }
 
-/**
- * Invite a new admin: creates the Supabase Auth user with a "set your
- * password" email, and (only when that succeeds) adds the allowlist row.
- * Supabase's invite flow is idempotent per email — a re-invite resends the
- * email without duplicating the user, so a lost invite is recoverable here.
- */
 export async function inviteAdminAction(
   email: string,
   role: AdminRole,
+  password: string,
 ): Promise<{ ok: boolean; message: string }> {
   try {
     const actor = await requireOwner();
 
     const normalized = email.trim().toLowerCase();
     if (!EMAIL_RE.test(normalized)) {
-      return { ok: false, message: "That doesn't look like a valid email address." };
+      return { ok: false, message: "Format email tidak valid." };
+    }
+    const roleSlug = normalizeAdminRole(role);
+    if (!ROLE_SLUG_RE.test(roleSlug) || roleSlug !== String(role).trim().toLowerCase()) {
+      return { ok: false, message: "Role tidak dikenali." };
     }
 
-    const db = createServiceClient();
+    const { roles } = await listAdminRoles();
+    if (!roles.some((r) => r.slug === roleSlug)) {
+      return { ok: false, message: `Role "${roleSlug}" tidak ditemukan.` };
+    }
 
+    const problem = passwordProblem(password);
+    if (problem) return { ok: false, message: passwordProblemMessage(problem) };
+
+    const db = createServiceClient();
     const { data: existing } = await db
       .from("admin_users")
       .select("email")
-      .ilike("email", normalized)
+      .eq("email", normalized)
       .maybeSingle();
+
+    const now = new Date().toISOString();
+    const hash = await hashPassword(password);
+
     if (existing) {
-      return { ok: false, message: `${normalized} is already an admin.` };
+      const { error } = await db
+        .from("admin_users")
+        .update({
+          password_hash: hash,
+          password_updated_at: now,
+          must_change_password: true,
+          updated_at: now,
+        })
+        .eq("email", normalized);
+      if (error) return { ok: false, message: error.message };
+
+      await revokeSessions("admin", normalized);
+
+      revalidatePath("/admin/team");
+      await writeAudit({
+        action: "password_set",
+        scope: "team",
+        description: `Password reset for admin ${normalized}`,
+        actorEmail: actor.email,
+        metadata: { target_email: normalized },
+      });
+      return {
+        ok: true,
+        message: `Password untuk ${normalized} direset dan sesi aktif dicabut.`,
+      };
     }
 
-    // 1) Auth identity first — the allowlist row must never point at a user
-    //    that cannot actually sign in.
-    const { error: inviteError } = await db.auth.admin.inviteUserByEmail(normalized, {
-      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3100"}/admin/login`,
+    const { error: insertError } = await db.from("admin_users").insert({
+      email: normalized,
+      role: roleSlug,
+      password_hash: hash,
+      password_updated_at: now,
+      must_change_password: true,
     });
-    if (inviteError) {
-      return { ok: false, message: inviteError.message };
-    }
-
-    // 2) Allowlist entry — this is what grants dashboard access.
-    const { error: insertError } = await db
-      .from("admin_users")
-      .insert({ email: normalized, role });
-    if (insertError) {
-      return { ok: false, message: insertError.message };
-    }
+    if (insertError) return { ok: false, message: insertError.message };
 
     revalidatePath("/admin/team");
     await writeAudit({
       action: "team_invite",
       scope: "team",
-      description: `${normalized} invited as ${role}`,
+      description: `${normalized} added as ${roleSlug}`,
       actorEmail: actor.email,
-      metadata: { invited_email: normalized, role },
+      metadata: { invited_email: normalized, role: roleSlug },
     });
     return {
       ok: true,
-      message: `Invite sent to ${normalized} — they'll appear here once they accept.`,
+      message: `${normalized} ditambahkan dengan role ${roleSlug}. Mereka wajib mengganti sandi saat login pertama.`,
     };
   } catch (err) {
-    if (err instanceof Error && err.name === "OwnerRequiredError") {
-      return { ok: false, message: err.message };
-    }
-    return { ok: false, message: "Invite failed unexpectedly — check the server logs." };
+    if (isAuthzError(err)) return { ok: false, message: err.message };
+    return { ok: false, message: "Gagal menyimpan admin — periksa log server." };
   }
 }
 
-/** Promote to Owner / demote to Support. Owner-only, guarded against lockout. */
 export async function changeRoleAction(
   email: string,
   newRole: AdminRole,
 ): Promise<{ ok: boolean; message: string }> {
   try {
     const actor = await requireOwner();
+    const normalized = email.trim().toLowerCase();
+    const targetRole = normalizeAdminRole(newRole);
+
+    const { roles } = await listAdminRoles();
+    if (!roles.some((r) => r.slug === targetRole)) {
+      return { ok: false, message: `Role "${targetRole}" tidak tersedia.` };
+    }
 
     const db = createServiceClient();
     const { data: target } = await db
       .from("admin_users")
       .select("email, role")
-      .ilike("email", email)
+      .eq("email", normalized)
       .maybeSingle();
-    if (!target) return { ok: false, message: "Admin not found." };
+    if (!target) return { ok: false, message: "Admin tidak ditemukan." };
 
     const currentRole = normalizeAdminRole(target.role);
-    if (currentRole === newRole) {
-      return { ok: false, message: `${email} is already ${newRole}.` };
+    if (currentRole === targetRole) {
+      return { ok: false, message: `${normalized} sudah memakai role ${targetRole}.` };
     }
 
-    // Lockout guard — the DB trigger is the backstop, this is the UX.
-    if (currentRole === "owner" && actor.email.toLowerCase() === email.toLowerCase()) {
-      return { ok: false, message: "You are the only Owner — promote another admin to Owner first." };
+    if (currentRole === "owner" && actor.email.toLowerCase() === normalized) {
+      return { ok: false, message: "Anda satu-satunya Owner — alihkan kepemilikan ke admin lain dulu." };
     }
 
-    const { error } = await db
-      .from("admin_users")
-      .update({ role: newRole })
-      .ilike("email", email);
-    if (error) return { ok: false, message: error.message };
+    const now = new Date().toISOString();
+    if (targetRole === "owner") {
+      const { error: demoteErr } = await db
+        .from("admin_users")
+        .update({ role: "support", updated_at: now })
+        .eq("email", actor.email.toLowerCase());
+      if (demoteErr) return { ok: false, message: demoteErr.message };
+
+      const { error: promoteErr } = await db
+        .from("admin_users")
+        .update({ role: "owner", updated_at: now })
+        .eq("email", normalized);
+      if (promoteErr) {
+        await db
+          .from("admin_users")
+          .update({ role: "owner", updated_at: new Date().toISOString() })
+          .eq("email", actor.email.toLowerCase());
+        return { ok: false, message: promoteErr.message };
+      }
+    } else {
+      const { error } = await db
+        .from("admin_users")
+        .update({ role: targetRole, updated_at: now })
+        .eq("email", normalized);
+      if (error) return { ok: false, message: error.message };
+    }
 
     revalidatePath("/admin/team");
+    revalidatePath("/admin", "layout");
     await writeAudit({
       action: "team_role_change",
       scope: "team",
-      description: `${email}: ${currentRole} → ${newRole}`,
+      description: `${normalized}: ${currentRole} → ${targetRole}`,
       actorEmail: actor.email,
-      metadata: { target_email: email, from_role: currentRole, to_role: newRole },
+      metadata: { target_email: normalized, from_role: currentRole, to_role: targetRole },
     });
-    return { ok: true, message: `${email} is now ${newRole}.` };
+    return { ok: true, message: `Role ${normalized} diubah ke ${targetRole}.` };
   } catch (err) {
-    if (err instanceof Error && err.name === "OwnerRequiredError") {
-      return { ok: false, message: err.message };
-    }
-    return { ok: false, message: "Role change failed unexpectedly — check the server logs." };
+    if (isAuthzError(err)) return { ok: false, message: err.message };
+    return { ok: false, message: "Gagal mengubah role — periksa log server." };
   }
 }
 
-/**
- * Remove an admin: allowlist row first (access dies instantly, even before
- * the auth user is gone), then the Supabase Auth user. The Owner cannot
- * remove themselves — the DB trigger refuses the last-Owner delete anyway.
- */
 export async function removeAdminAction(email: string): Promise<{ ok: boolean; message: string }> {
   try {
     const actor = await requireOwner();
+    const normalized = email.trim().toLowerCase();
 
-    if (actor.email.toLowerCase() === email.trim().toLowerCase()) {
-      return { ok: false, message: "You cannot remove your own account — ask another Owner." };
+    if (actor.email.toLowerCase() === normalized) {
+      return { ok: false, message: "Tidak dapat menghapus akun sendiri." };
     }
 
     const db = createServiceClient();
-
     const { data: target } = await db
       .from("admin_users")
       .select("role")
-      .ilike("email", email)
+      .eq("email", normalized)
       .maybeSingle();
-    if (!target) return { ok: false, message: "Admin not found." };
+    if (!target) return { ok: false, message: "Admin tidak ditemukan." };
 
     const { error: deleteError } = await db
       .from("admin_users")
       .delete()
-      .ilike("email", email);
+      .eq("email", normalized);
     if (deleteError) return { ok: false, message: deleteError.message };
 
-    // Auth identity cleanup — non-fatal if it fails (allowlist already gates
-    // access; a stray auth user without an allowlist row cannot log in).
-    const { data: usersData } = await db.auth.admin.listUsers({ perPage: 200 });
-    const authUser = usersData?.users?.find(
-      (u) => u.email?.toLowerCase() === email.trim().toLowerCase(),
-    );
-    if (authUser) {
-      await db.auth.admin.deleteUser(authUser.id);
-    }
+    await revokeSessions("admin", normalized);
 
     revalidatePath("/admin/team");
     await writeAudit({
       action: "team_remove",
       scope: "team",
-      description: `${email} removed from the admin team`,
+      description: `${normalized} removed from the admin team`,
       actorEmail: actor.email,
-      metadata: { removed_email: email, was_role: normalizeAdminRole(target.role) },
+      metadata: { removed_email: normalized, was_role: normalizeAdminRole(target.role) },
     });
-    return { ok: true, message: `${email} removed — dashboard access revoked.` };
+    return { ok: true, message: `Akses admin ${normalized} dihapus dan seluruh sesi dicabut.` };
   } catch (err) {
-    if (err instanceof Error && err.name === "OwnerRequiredError") {
-      return { ok: false, message: err.message };
+    if (isAuthzError(err)) return { ok: false, message: err.message };
+    return { ok: false, message: "Penghapusan gagal — periksa log server." };
+  }
+}
+
+/* ──────────────────────── RBAC Role CRUD (Owner-only) ─────────────────────── */
+
+export async function upsertRoleAction(input: {
+  slug: string;
+  label: string;
+  description: string | null;
+  allowedPages: string[];
+  allowedCapabilities: string[];
+  mode: "create" | "edit";
+}): Promise<{ ok: boolean; message: string }> {
+  try {
+    const actor = await requireOwner();
+
+    const slug = input.slug.trim().toLowerCase();
+    if (!ROLE_SLUG_RE.test(slug)) {
+      return {
+        ok: false,
+        message: "Slug role harus diawali huruf dan hanya berisi huruf kecil, angka, '-', atau '_' (2–32 karakter).",
+      };
     }
-    return { ok: false, message: "Removal failed unexpectedly — check the server logs." };
+    if (slug === "owner") {
+      return { ok: false, message: "Role 'owner' adalah role sistem penuh dan tidak dapat dibatasi." };
+    }
+    const label = input.label.trim().slice(0, 48);
+    if (label.length < 2) {
+      return { ok: false, message: "Nama tampilan role minimal 2 karakter." };
+    }
+
+    const allowedPages = sanitizePageList(input.allowedPages);
+    const allowedCapabilities = sanitizeCapabilityList(input.allowedCapabilities);
+    const description = input.description?.trim().slice(0, 200) || null;
+    const now = new Date().toISOString();
+
+    const db = createServiceClient();
+    if (input.mode === "create") {
+      const { data: exists, error: chkErr } = await db
+        .from("admin_roles")
+        .select("slug")
+        .eq("slug", slug)
+        .maybeSingle();
+      if (chkErr) {
+        return {
+          ok: false,
+          message:
+            chkErr.code === "42P01" || chkErr.code === "PGRST205"
+              ? "Tabel admin_roles belum dimigrasi — jalankan SQL migration 20261128 terlebih dahulu."
+              : chkErr.message,
+        };
+      }
+      if (exists) {
+        return { ok: false, message: `Role "${slug}" sudah ada.` };
+      }
+
+      const { error } = await db.from("admin_roles").insert({
+        slug,
+        label,
+        description,
+        is_system: false,
+        allowed_pages: allowedPages,
+        allowed_capabilities: allowedCapabilities,
+        created_at: now,
+        updated_at: now,
+      });
+      if (error) return { ok: false, message: error.message };
+    } else {
+      const { error } = await db
+        .from("admin_roles")
+        .update({
+          label,
+          description,
+          allowed_pages: allowedPages,
+          allowed_capabilities: allowedCapabilities,
+          updated_at: now,
+        })
+        .eq("slug", slug);
+      if (error) {
+        return {
+          ok: false,
+          message:
+            error.code === "42P01" || error.code === "PGRST205"
+              ? "Tabel admin_roles belum dimigrasi — jalankan SQL migration 20261128 terlebih dahulu."
+              : error.message,
+        };
+      }
+    }
+
+    revalidatePath("/admin/team");
+    revalidatePath("/admin", "layout");
+    await writeAudit({
+      action: "role_upsert",
+      scope: "team",
+      description: `Role ${slug} (${label}) ${input.mode === "create" ? "created" : "updated"} — ${allowedPages.length} pages, ${allowedCapabilities.length} capabilities`,
+      actorEmail: actor.email,
+      metadata: { slug, label, allowed_pages: allowedPages, allowed_capabilities: allowedCapabilities },
+    });
+    return {
+      ok: true,
+      message: `Role "${label}" (${slug}) berhasil disimpan dan langsung aktif.`,
+    };
+  } catch (err) {
+    if (isAuthzError(err)) return { ok: false, message: err.message };
+    return { ok: false, message: "Gagal menyimpan role RBAC — periksa log server." };
+  }
+}
+
+export async function deleteRoleAction(slugInput: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const actor = await requireOwner();
+    const slug = slugInput.trim().toLowerCase();
+    if (slug === "owner" || slug === "support") {
+      return { ok: false, message: "Role sistem bawaan (owner/support) tidak boleh dihapus." };
+    }
+
+    const db = createServiceClient();
+    const { count, error: countErr } = await db
+      .from("admin_users")
+      .select("email", { count: "exact", head: true })
+      .eq("role", slug);
+    if (countErr) return { ok: false, message: countErr.message };
+    if ((count ?? 0) > 0) {
+      return {
+        ok: false,
+        message: `Role "${slug}" masih dipakai oleh ${count} admin — pindahkan mereka ke role lain dulu.`,
+      };
+    }
+
+    const { error } = await db
+      .from("admin_roles")
+      .delete()
+      .eq("slug", slug)
+      .eq("is_system", false);
+    if (error) return { ok: false, message: error.message };
+
+    revalidatePath("/admin/team");
+    revalidatePath("/admin", "layout");
+    await writeAudit({
+      action: "role_delete",
+      scope: "team",
+      description: `Custom role ${slug} deleted`,
+      actorEmail: actor.email,
+      metadata: { slug },
+    });
+    return { ok: true, message: `Role "${slug}" berhasil dihapus.` };
+  } catch (err) {
+    if (isAuthzError(err)) return { ok: false, message: err.message };
+    return { ok: false, message: "Gagal menghapus role — periksa log server." };
   }
 }

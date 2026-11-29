@@ -20,6 +20,13 @@ export type IncomingAlertInput = {
   /** AppState.currentState === 'active' */
   appActive: boolean;
   notificationsEnabled: boolean;
+  /**
+   * Status izin notifikasi OS (POST_NOTIFICATIONS Android 13+ / alert iOS).
+   * Default `true` untuk kompatibilitas pemanggil lama; bila `false`,
+   * notifikasi pesan masuk dibungkam (tanpa banner & tanpa suara notif),
+   * sedangkan suara tombol AAC tetap berjalan normal di audioManager.
+   */
+  osPermissionGranted?: boolean;
   /** true bila perangkat INI milik anak. */
   childReceiver: boolean;
   visualRepliesEnabled: boolean;
@@ -30,19 +37,23 @@ export type IncomingAlertPlan = {
   showBanner: boolean;
   /** TTS dari app ini. */
   speak: boolean;
-  reason: 'foreground' | 'background' | 'disabled' | 'visual-reply';
+  reason: 'foreground' | 'background' | 'disabled' | 'permission-denied' | 'visual-reply';
 };
 
 export const planIncomingAlert = ({
   appActive,
   notificationsEnabled,
+  osPermissionGranted = true,
   childReceiver,
   visualRepliesEnabled,
 }: IncomingAlertInput): IncomingAlertPlan => {
+  // (0) Izin notifikasi OS tidak diberikan: tidak ada banner & tidak ada suara notif.
+  if (!osPermissionGranted) return { showBanner: false, speak: false, reason: 'permission-denied' };
+
   // (1) App terbuka: layar sudah menampilkan pesannya, jadi tidak ada banner.
   const showBanner = !appActive;
 
-  // (3) Notifikasi dimatikan: banner tetap, suara tidak.
+  // (3) Notifikasi dimatikan di pengaturan app: banner tetap, suara tidak.
   if (!notificationsEnabled) return { showBanner, speak: false, reason: 'disabled' };
 
   // (4) Anak mode Balasan Visual: gambar yang bicara, bukan suara.

@@ -87,6 +87,18 @@ function createStore(opts = {}) {
       ...(wsTransport ? { realtime: { transport: wsTransport } } : {}),
     });
 
+  let hasCreateOrderRpc = true;
+
+  async function createOrderWithLedgerCached(dbArg, params) {
+    const out = await createOrderWithLedger(dbArg, params, {
+      useRpc: hasCreateOrderRpc,
+      onRpcMissing: () => {
+        hasCreateOrderRpc = false;
+      },
+    });
+    return out;
+  }
+
   return {
     db,
     // -- merchants ----------------------------------------------------------
@@ -94,6 +106,7 @@ function createStore(opts = {}) {
     getMerchantByMerchantId,
     getMerchantByDbId,
     listActiveMerchants,
+    listAllMerchants,
     listMerchantsWithPendingOrders,
     saveOtpSession,
     linkMerchant,
@@ -103,18 +116,20 @@ function createStore(opts = {}) {
     touchMerchantSync,
     setMerchantStatus,
     // -- orders -------------------------------------------------------------
-    createOrderWithLedger,
+    createOrderWithLedger: createOrderWithLedgerCached,
     getOrderByRef,
     getOrderById,
+    getTransactionStatus,
     listPendingOrdersForMerchant,
-    listUnexpiredPendingOrders,
     listStalePendingOrders,
     expireOrder,
+    markOrderFailed,
     attachQrToOrder,
     attachProviderRefToOrder,
     listPendingProviderOrders,
     countRecentOrdersForDevice,
     findReusableOrderForDevice,
+    findRecentPaidOrderForDevice,
     // -- settlement ---------------------------------------------------------
     claimJournal,
     settleOrder,
@@ -122,11 +137,13 @@ function createStore(opts = {}) {
     listStrandedSettlements,
     // -- checkout (routes) --------------------------------------------------
     getChildDevice,
+    resolveCheckoutChildDevice,
     getPlan,
-    listActivePlans,
     pickMerchantForCheckout,
     // -- session guard ------------------------------------------------------
     withAccessToken,
+    // -- public agency onboarding -------------------------------------------
+    submitAgencyApplication,
     // -- checkout helpers (exported module-level too) ------------------------
     orderExpiresAt,
     newTransactionRef,
@@ -137,12 +154,18 @@ function createStore(opts = {}) {
 // Small shared helpers
 // ---------------------------------------------------------------------------
 
-/** Uniform Supabase error → Error with the Postgrest code attached. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Uniform Supabase error → Error with the Postgrest code attached (strips HTML error pages). */
 function dbErr(operation, error) {
-  const e = new Error(`store.${operation}: ${error.message}`);
-  e.code = error.code;
-  e.details = error.details;
-  e.hint = error.hint;
+  const rawMsg = String(error?.message || error || 'Database error');
+  const cleanMsg = /<!doctype|<html/i.test(rawMsg)
+    ? 'Upstream Supabase/Cloudflare HTTP error (HTML response truncated)'
+    : rawMsg.slice(0, 300);
+  const e = new Error(`store.${operation}: ${cleanMsg}`);
+  e.code = error?.code;
+  e.details = error?.details;
+  e.hint = error?.hint;
   return e;
 }
 
@@ -167,7 +190,7 @@ const MERCHANT_COLUMNS =
   'id, merchant_id, merchant_name, phone, device_id, access_token, refresh_token, token_updated_at, static_qris, static_qris_source, static_qris_set_at, status, last_sync, created_at, updated_at';
 
 const ORDER_COLUMNS =
-  'id, transaction_ref, child_device_id, plan_id, plan_kind, amount, currency, merchant_db_id, qr_string, status, matched_journal_id, raw_journal, expires_at, paid_at, created_at, updated_at';
+  'id, transaction_ref, child_device_id, plan_id, plan_kind, amount, currency, merchant_db_id, qr_string, status, matched_journal_id, raw_journal, original_amount, discount_amount, discount_code_id, expires_at, paid_at, created_at, updated_at';
 
 // ---------------------------------------------------------------------------
 // Merchants — session & tokens
@@ -209,6 +232,16 @@ async function listActiveMerchants(db) {
     .in('status', ['active', 'token_expired'])
     .order('created_at', { ascending: true });
   if (error) throw dbErr('listActiveMerchants', error);
+  return data || [];
+}
+
+/** All merchants regardless of status (for dashboard status summary). */
+async function listAllMerchants(db) {
+  const { data, error } = await db
+    .from('qris_merchants')
+    .select(MERCHANT_COLUMNS)
+    .order('created_at', { ascending: true });
+  if (error) throw dbErr('listAllMerchants', error);
   return data || [];
 }
 
@@ -391,7 +424,6 @@ async function setMerchantStatus(db, merchantDbId, status) {
  * the route enforces role === 'Child' (payments belong to child devices).
  */
 async function getChildDevice(db, deviceId) {
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (typeof deviceId !== 'string' || !UUID_RE.test(deviceId)) return null;
   const { data, error } = await db
     .from('devices')
@@ -402,28 +434,54 @@ async function getChildDevice(db, deviceId) {
   return data;
 }
 
+/**
+ * Resolve the target Child device for checkout.
+ * - If `deviceId` is a Child → returns `{ id, role: 'Child' }`.
+ * - If `deviceId` is a Parent → resolves its linked `child_device_id` from
+ *   `family_links` so Parent-mode purchases work seamlessly without breaking
+ *   existing APK clients.
+ * - Returns `{ id, role: 'Parent' }` when unlinked (rejected 403 by route),
+ *   or `null` when device does not exist.
+ */
+async function resolveCheckoutChildDevice(db, deviceId) {
+  const device = await getChildDevice(db, deviceId);
+  if (!device) return null;
+  if (device.role === 'Child') return device;
+  if (device.role === 'Parent') {
+    const { data: link, error } = await db
+      .from('family_links')
+      .select('child_device_id')
+      .eq('parent_device_id', device.id)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw dbErr('resolveCheckoutChildDevice', error);
+    if (link && link.child_device_id) {
+      return { id: link.child_device_id, role: 'Child', resolvedFromParent: device.id };
+    }
+  }
+  return device;
+}
+
 /** The plans row — server-side pricing source. Never trust a client amount. */
 async function getPlan(db, planId) {
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (typeof planId !== 'string' || !UUID_RE.test(planId)) return null;
   const { data, error } = await db
     .from('plans')
-    .select('id, name, kind, price, currency, is_active, duration_months')
+    .select('id, name, kind, price, price_myr, price_sgd, price_bnd, price_usd, currency, is_active, duration_months')
     .eq('id', planId)
     .maybeSingle();
+  if (error && error.code === '42703') {
+    const legacy = await db
+      .from('plans')
+      .select('id, name, kind, price, currency, is_active, duration_months')
+      .eq('id', planId)
+      .maybeSingle();
+    if (legacy.error) throw dbErr('getPlan', legacy.error);
+    return legacy.data;
+  }
   if (error) throw dbErr('getPlan', error);
   return data;
-}
-
-/** Active plans for diagnostics (GET /api/plans is NOT exposed publicly). */
-async function listActivePlans(db) {
-  const { data, error } = await db
-    .from('plans')
-    .select('id, name, kind, price, currency')
-    .eq('is_active', true)
-    .order('price', { ascending: true });
-  if (error) throw dbErr('listActivePlans', error);
-  return data || [];
 }
 
 /**
@@ -459,47 +517,77 @@ async function pickMerchantForCheckout(db) {
  *
  * Returns the created order row.
  */
-async function createOrderWithLedger(db, { childDeviceId, planId, planKind, amount, merchantDbId = null, expiresAt = null, currency = 'IDR' }) {
-  const ref = newTransactionRef();
+async function createOrderWithLedger(db, {
+  childDeviceId,
+  planId,
+  planKind,
+  amount,
+  merchantDbId = null,
+  expiresAt = null,
+  currency = 'IDR',
+  paymentGateway = 'qris',
+  transactionRef = null,
+  discount = null,
+  display = null,
+}, rpcOpts = {}) {
+  const ref = transactionRef || newTransactionRef();
   const expires = expiresAt || orderExpiresAt();
   const nowIso = new Date().toISOString();
+  const discountPatch = discount
+    ? {
+        original_amount: discount.originalAmount,
+        discount_amount: discount.discountAmount,
+        discount_code_id: discount.codeId,
+      }
+    : null;
+  const displayPatch = display && display.displayCurrency
+    ? {
+        display_currency: display.displayCurrency,
+        display_amount: display.displayAmount,
+        fx_rate_to_idr: display.fxRateToIdr || 1,
+      }
+    : null;
 
-  // Preferred path: single RPC (all-or-nothing). create_qris_order ships as
-  // a companion migration; when it is not installed yet we transparently
-  // fall back to the two-insert path below.
-  const rpc = await db.rpc('create_qris_order', {
-    p_transaction_ref: ref,
-    p_child_device_id: childDeviceId,
-    p_plan_id: planId,
-    p_plan_kind: planKind,
-    p_amount: amount,
-    p_merchant_db_id: merchantDbId,
-    p_expires_at: expires,
-  });
-  if (!rpc.error) {
-    // RPC predates multi-currency (its columns default to 'IDR') — correct the
-    // rows when a non-default currency is requested. Idempotent, 2 cheap writes.
-    if (currency && currency !== 'IDR') {
-      await db.from('transactions').update({ currency }).eq('transaction_ref', ref);
-      await db.from('qris_orders').update({ currency }).eq('transaction_ref', ref);
+  async function applyDisplayPatch(targetRef) {
+    if (!displayPatch) return;
+    const { error: tDispErr } = await db.from('transactions').update(displayPatch).eq('transaction_ref', targetRef);
+    if (tDispErr && tDispErr.code !== '42703') throw dbErr('createOrderWithLedger(displayTx)', tDispErr);
+    const { error: oDispErr } = await db.from('qris_orders').update(displayPatch).eq('transaction_ref', targetRef);
+    if (oDispErr && oDispErr.code !== '42703') throw dbErr('createOrderWithLedger(displayOrder)', oDispErr);
+  }
+
+  if (rpcOpts.useRpc !== false) {
+    const rpc = await db.rpc('create_qris_order', {
+      p_transaction_ref: ref,
+      p_child_device_id: childDeviceId,
+      p_plan_id: planId,
+      p_plan_kind: planKind,
+      p_amount: amount,
+      p_merchant_db_id: merchantDbId,
+      p_expires_at: expires,
+    });
+    if (!rpc.error) {
+      const patch = {};
+      if (currency && currency !== 'IDR') patch.currency = currency;
+      if (discountPatch) Object.assign(patch, discountPatch);
+      if (Object.keys(patch).length > 0) {
+        const { error: tPatchErr } = await db.from('transactions').update(patch).eq('transaction_ref', ref);
+        if (tPatchErr) throw dbErr('createOrderWithLedger(patchTx)', tPatchErr);
+        const { error: oPatchErr } = await db.from('qris_orders').update(patch).eq('transaction_ref', ref);
+        if (oPatchErr) throw dbErr('createOrderWithLedger(patchOrder)', oPatchErr);
+      }
+      await applyDisplayPatch(ref);
+      return displayPatch ? { ...rpc.data, ...displayPatch } : rpc.data;
     }
-    return rpc.data;
-  }
-  // "RPC not installed here" → two-insert fallback. Postgres names an
-  // unknown function with 42883; PostgREST wraps the same miss as PGRST202
-  // (observed in production: the RPC was never installed, and only PGRST202
-  // surfaced). Both must engage the fallback — it is the primary path the
-  // test suite exercises.
-  if (rpc.error.code !== '42883' && rpc.error.code !== 'PGRST202') {
-    throw dbErr('createOrderWithLedger(rpc)', rpc.error);
+    if (rpc.error.code !== '42883' && rpc.error.code !== 'PGRST202') {
+      throw dbErr('createOrderWithLedger(rpc)', rpc.error);
+    }
+    if (typeof rpcOpts.onRpcMissing === 'function') rpcOpts.onRpcMissing();
   }
 
-  // Fallback: ledger first (it is the money record), then the order. If the
-  // order insert fails the ledger row stays pending and is swept by the
-  // worker's expire pass — no money state is ever lost. A ref collision
-  // (23505, ~1 in 16M) simply retries with a fresh ref, bounded.
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const useRef = attempt === 1 ? ref : newTransactionRef();
+  const maxAttempts = transactionRef ? 1 : 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const useRef = attempt === 1 || transactionRef ? ref : newTransactionRef();
     const { error: tErr } = await db.from('transactions').insert({
       transaction_ref: useRef,
       child_device_id: childDeviceId,
@@ -507,7 +595,8 @@ async function createOrderWithLedger(db, { childDeviceId, planId, planKind, amou
       amount,
       currency: currency || 'IDR',
       status: 'pending',
-      payment_gateway: 'qris',
+      payment_gateway: paymentGateway,
+      ...(discountPatch || {}),
     });
     if (tErr) {
       if (tErr.code === '23505') continue;
@@ -528,11 +617,17 @@ async function createOrderWithLedger(db, { childDeviceId, planId, planKind, amou
         expires_at: expires,
         created_at: nowIso,
         updated_at: nowIso,
+        ...(discountPatch || {}),
       })
       .select(ORDER_COLUMNS)
       .single();
-    if (oErr) throw dbErr('createOrderWithLedger(order)', oErr); // ledger exists — settle/expire reconciles it
-    return order;
+    if (oErr) {
+      // Best-effort cleanup so a failed order insert never leaves an orphan pending ledger row.
+      await db.from('transactions').update({ status: 'failed', updated_at: nowIso }).eq('transaction_ref', useRef).eq('status', 'pending');
+      throw dbErr('createOrderWithLedger(order)', oErr);
+    }
+    await applyDisplayPatch(useRef);
+    return displayPatch ? { ...order, ...displayPatch } : order;
   }
   throw new Error('createOrderWithLedger: transaction_ref collision berulang (coba lagi).');
 }
@@ -549,6 +644,16 @@ async function getOrderById(db, orderId) {
   return data;
 }
 
+async function getTransactionStatus(db, transactionRef) {
+  const { data, error } = await db
+    .from('transactions')
+    .select('status, paid_at')
+    .eq('transaction_ref', transactionRef)
+    .maybeSingle();
+  if (error) throw dbErr('getTransactionStatus', error);
+  return data;
+}
+
 /** FIFO input: pending orders of one merchant, oldest first. */
 async function listPendingOrdersForMerchant(db, merchantDbId) {
   const { data, error } = await db
@@ -562,28 +667,17 @@ async function listPendingOrdersForMerchant(db, merchantDbId) {
   return data || [];
 }
 
-/** Worker safety net: ALL unexpired pending orders (any merchant). */
-async function listUnexpiredPendingOrders(db) {
-  const { data, error } = await db
-    .from('qris_orders')
-    .select(ORDER_COLUMNS)
-    .eq('status', 'pending')
-    .gt('expires_at', new Date().toISOString())
-    .order('created_at', { ascending: true });
-  if (error) throw dbErr('listUnexpiredPendingOrders', error);
-  return data || [];
-}
-
 /**
- * EXPIRY PASS input: pending orders whose TTL has passed — order → 'expired',
- * ledger → 'failed' (via expireOrder). Bounded per sweep (WORKER_EXPIRE_BATCH,
- * default 200) so a backlog can never make one sweep run unbounded.
+ * EXPIRY PASS input: pending orders whose TTL has passed AND have NO claimed
+ * journal (stranded orders with matched_journal_id IS NOT NULL must be
+ * reconciled, never expired!). Bounded per sweep.
  */
 async function listStalePendingOrders(db, limit = 200) {
   const { data, error } = await db
     .from('qris_orders')
     .select(ORDER_COLUMNS)
     .eq('status', 'pending')
+    .is('matched_journal_id', null)
     .lte('expires_at', new Date().toISOString())
     .order('expires_at', { ascending: true })
     .limit(limit);
@@ -592,29 +686,42 @@ async function listStalePendingOrders(db, limit = 200) {
 }
 
 /**
- * Expire one order: qris_orders.status → 'expired' AND the ledger row →
- * 'failed' (ledger policy only knows pending/paid/failed — blueprint §4.4).
- * The conditional .eq('status','pending') makes replays no-ops.
+ * Expire one unclaimed order: qris_orders.status → 'expired' AND ledger → 'failed'.
+ * Guarded on status='pending' AND matched_journal_id IS NULL so a paid-but-unreconciled
+ * order can never be overwritten.
  */
 async function expireOrder(db, orderId) {
   const nowIso = new Date().toISOString();
-  // Guarded update — replays (already expired/paid) match zero rows and are
-  // a no-op returning null, never an error.
   const { data, error } = await db
     .from('qris_orders')
     .update({ status: 'expired', updated_at: nowIso })
     .eq('id', orderId)
     .eq('status', 'pending')
+    .is('matched_journal_id', null)
     .select('id, transaction_ref')
     .maybeSingle();
   if (error) throw dbErr('expireOrder', error);
   if (!data) return null;
 
-  await db
+  const { error: txErr } = await db
     .from('transactions')
     .update({ status: 'failed', updated_at: nowIso })
     .eq('transaction_ref', data.transaction_ref)
     .eq('status', 'pending');
+  if (txErr) throw dbErr('expireOrder(ledger)', txErr);
+  return data;
+}
+
+async function markOrderFailed(db, orderId) {
+  const nowIso = new Date().toISOString();
+  const { data, error } = await db
+    .from('qris_orders')
+    .update({ status: 'failed', updated_at: nowIso })
+    .eq('id', orderId)
+    .eq('status', 'pending')
+    .select('id, transaction_ref, status')
+    .maybeSingle();
+  if (error) throw dbErr('markOrderFailed', error);
   return data;
 }
 
@@ -629,14 +736,6 @@ async function attachQrToOrder(db, orderId, qrString, merchantDbId) {
   return data;
 }
 
-/**
- * Store the EXTERNAL provider reference on an order without touching the
- * QRIS FIFO lock columns (matched_journal_id stays NULL until settlement —
- * it doubles as the one-time claim lock; raw_journal carries the provider
- * ref: { provider, billCode, payUrl, … }). jsonb auto-merges nothing: the
- * caller must pass the COMPLETE object (read-modify-write happens in the
- * provider layer).
- */
 async function attachProviderRefToOrder(db, orderId, providerRef) {
   const { data, error } = await db
     .from('qris_orders')
@@ -648,11 +747,6 @@ async function attachProviderRefToOrder(db, orderId, providerRef) {
   return data;
 }
 
-/**
- * Unexpired PENDING orders whose provider ref matches `provider` — the
- * multi-provider worker's polling input (e.g. toyyibPay bills that may have
- * been paid but whose callback has not arrived yet).
- */
 async function listPendingProviderOrders(db, provider, limit = 200) {
   const { data, error } = await db
     .from('qris_orders')
@@ -663,28 +757,16 @@ async function listPendingProviderOrders(db, provider, limit = 200) {
     .order('created_at', { ascending: true })
     .limit(limit);
   if (error) throw dbErr('listPendingProviderOrders', error);
-  // jsonb @> filter done client-side (small pending set, keeps the store
-  // portable across PostgREST fakes/tests).
   return (data || []).filter((o) => o.raw_journal && o.raw_journal.provider === provider);
 }
 
 /**
- * RELOAD SAFETY — one pending order per (device, plan).
- *
- * The QR page has no client state: when the user pulls-to-refresh (or the
- * Chrome Custom Tab is re-opened) the route previously created a FRESH order
- * every time — the user's "double transactions, same device" report. Money
- * discipline: the OLD order stays pending for its whole TTL with no payer
- * attached, and only ONE of them can ever actually be paid
- * (one journal = one order), so the others are pure noise rows.
- *
- * checkoutPage re-attaches to the OLDEST live pending order for the same
- * device+plan+amount instead of minting an identical duplicate. The order's
- * amount snapshot is re-validated against the plan so a dashboard price
- * change after order creation is never silently honoured.
+ * RELOAD SAFETY — one pending order per (device, plan) [optionally matching discountCodeId].
+ * If `discountCodeId` is provided, only reuses an existing pending order that already
+ * reserved that exact discount_code_id so reload never consumes a second quota.
  */
-async function findReusableOrderForDevice(db, childDeviceId, planId, amount) {
-  const { data, error } = await db
+async function findReusableOrderForDevice(db, childDeviceId, planId, amount, discountCodeId = null) {
+  let query = db
     .from('qris_orders')
     .select(ORDER_COLUMNS)
     .eq('child_device_id', childDeviceId)
@@ -692,15 +774,33 @@ async function findReusableOrderForDevice(db, childDeviceId, planId, amount) {
     .eq('status', 'pending')
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
+    .limit(1);
+  if (discountCodeId) {
+    query = query.eq('discount_code_id', discountCodeId);
+  }
+  const { data, error } = await query.maybeSingle();
   if (error) throw dbErr('findReusableOrderForDevice', error);
   const order = data || null;
   if (!order) return null;
-  // Price drift guard: the plan's CURRENT price must equal the snapshot.
-  // Admin test hacks (Rp199.000 → Rp1.000) otherwise keep re-attaching users
-  // to a stale-amount order whose QR no longer matches any live journal.
+  if (amount === null || amount === undefined) return order;
   return Number(order.amount) === Number(amount) ? order : null;
+}
+
+/** Detect a just-paid order for (device, plan) so a browser reload redirects to /done instead of creating a duplicate. */
+async function findRecentPaidOrderForDevice(db, childDeviceId, planId, sinceMs = 2 * 60 * 1000) {
+  const since = new Date(Date.now() - sinceMs).toISOString();
+  const { data, error } = await db
+    .from('qris_orders')
+    .select('id, transaction_ref, paid_at')
+    .eq('child_device_id', childDeviceId)
+    .eq('plan_id', planId)
+    .eq('status', 'paid')
+    .gte('paid_at', since)
+    .order('paid_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw dbErr('findRecentPaidOrderForDevice', error);
+  return data || null;
 }
 
 /** Simple per-device rate signal for the checkout endpoint. */
@@ -859,6 +959,81 @@ async function listStrandedSettlements(db, limit = 100) {
     .limit(limit);
   if (error) throw dbErr('listStrandedSettlements', error);
   return data || [];
+}
+
+/**
+ * Submit a public agency application (landing page /become-agency/).
+ * Rejects emails already registered as active partners or currently pending review,
+ * and surfaces a clean 503 MIGRATION_REQUIRED if agency_applications is not yet migrated.
+ */
+async function submitAgencyApplication(db, payload) {
+  const email = String(payload.contact_email || '').trim().toLowerCase();
+
+  const { data: existingUser, error: userErr } = await db
+    .from('agency_users')
+    .select('email')
+    .eq('email', email)
+    .maybeSingle();
+  if (userErr && userErr.code !== '42P01' && userErr.code !== 'PGRST205') {
+    throw dbErr('submitAgencyApplication.userCheck', userErr);
+  }
+  if (existingUser) {
+    const err = new Error('Email ini sudah terdaftar sebagai akun mitra Sensoria.');
+    err.code = 'ALREADY_PARTNER';
+    err.status = 409;
+    throw err;
+  }
+
+  const { data: existingPending, error: pendErr } = await db
+    .from('agency_applications')
+    .select('id, status')
+    .eq('contact_email', email)
+    .eq('status', 'pending')
+    .maybeSingle();
+  if (pendErr) {
+    if (pendErr.code === '42P01' || pendErr.code === 'PGRST205') {
+      const err = new Error('Layanan pendaftaran mitra belum diaktifkan di database (migrasi tertunda).');
+      err.code = 'MIGRATION_REQUIRED';
+      err.status = 503;
+      throw err;
+    }
+    throw dbErr('submitAgencyApplication.pendingCheck', pendErr);
+  }
+  if (existingPending) {
+    const err = new Error('Pengajuan untuk email ini sedang menunggu peninjauan tim Sensoria.');
+    err.code = 'ALREADY_PENDING';
+    err.status = 409;
+    throw err;
+  }
+
+  const { data, error } = await db
+    .from('agency_applications')
+    .insert({
+      name: payload.name,
+      kind: payload.kind,
+      contact_name: payload.contact_name,
+      contact_email: email,
+      contact_phone: payload.contact_phone,
+      city: payload.city,
+      website_or_social: payload.website_or_social ?? null,
+      estimated_reach: payload.estimated_reach ?? null,
+      notes: payload.notes ?? null,
+      status: 'pending',
+      source_ip: payload.source_ip ?? null,
+    })
+    .select('id, status, created_at')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      const err = new Error('Pengajuan untuk email ini sedang menunggu peninjauan tim Sensoria.');
+      err.code = 'ALREADY_PENDING';
+      err.status = 409;
+      throw err;
+    }
+    throw dbErr('submitAgencyApplication.insert', error);
+  }
+  return data;
 }
 
 module.exports = {

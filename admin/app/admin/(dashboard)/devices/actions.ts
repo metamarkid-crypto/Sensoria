@@ -2,13 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getAdminOrNull } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
 
 async function guard() {
-  const admin = await getAdminOrNull();
-  if (!admin) throw new Error("Unauthorized");
-  return admin;
+  return requirePermission("devices", "devices:entitlement");
 }
 
 /**
@@ -38,24 +36,57 @@ export async function extendTrialAction(
 
   if (fetchErr) return { ok: false, message: fetchErr.message };
   const row = (rows ?? [])[0];
-  if (!row) return { ok: false, message: "No subscription row for this child." };
+  const nowIso = new Date().toISOString();
 
-  const isTrialOrigin = row.trial_ends_at !== null;
-  const baseIso = isTrialOrigin ? row.trial_ends_at : row.expires_at;
+  if (!row) {
+    const extended = new Date(Date.now() + days * 86400_000).toISOString();
+    const { data: inserted, error: insertErr } = await db
+      .from("subscriptions")
+      .insert({
+        child_device_id: childDeviceId,
+        status: "trial",
+        starts_at: nowIso,
+        trial_ends_at: extended,
+        expires_at: extended,
+        created_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select("id")
+      .single();
+    revalidatePath("/admin/devices");
+    if (insertErr) return { ok: false, message: insertErr.message };
+    await writeAudit({
+      action: "subscription_extend",
+      scope: "devices",
+      description: `Trial subscription created & extended by ${days} days → ${extended.slice(0, 10)}`,
+      metadata: {
+        child_device_id: childDeviceId,
+        subscription_id: inserted?.id ?? null,
+        days,
+        boundary: "trial_ends_at",
+        new_end: extended,
+      },
+    });
+    return { ok: true, message: `Extended by ${days} days → ${extended.slice(0, 10)}.` };
+  }
+
+  const isTrialRow =
+    row.status === "trial" || (row.plan_id === null && row.status !== "active");
+  const baseIso = isTrialRow ? row.trial_ends_at ?? row.expires_at : row.expires_at;
   const base = baseIso ? new Date(baseIso).getTime() : Date.now();
   const extended = new Date(Math.max(base, Date.now()) + days * 86400_000).toISOString();
 
-  const patch = isTrialOrigin
+  const patch = isTrialRow
     ? {
         status: "trial" as const,
         trial_ends_at: extended,
-        expires_at: extended, // trial rows mirror the boundary (mobile rule)
-        updated_at: new Date().toISOString(),
+        expires_at: extended,
+        updated_at: nowIso,
       }
     : {
         status: "active" as const,
         expires_at: extended,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       };
 
   const { error } = await db
@@ -68,12 +99,12 @@ export async function extendTrialAction(
     await writeAudit({
       action: "subscription_extend",
       scope: "devices",
-      description: `Subscription extended by ${days} days → ${extended.slice(0, 10)} (${isTrialOrigin ? "trial" : "paid"} boundary)`,
+      description: `Subscription extended by ${days} days → ${extended.slice(0, 10)} (${isTrialRow ? "trial" : "paid"} boundary)`,
       metadata: {
         child_device_id: childDeviceId,
         subscription_id: row.id,
         days,
-        boundary: isTrialOrigin ? "trial_ends_at" : "expires_at",
+        boundary: isTrialRow ? "trial_ends_at" : "expires_at",
         new_end: extended,
       },
     });
