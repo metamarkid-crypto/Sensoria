@@ -897,7 +897,6 @@ export default function ChildAACScreen() {
   const handleOpenCalmMode = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setShowCalmMode(true);
-    void playTTS(t('calm.spokenPrompt'), language, 'Child');
 
     // Notify linked parent gently (with 30s cooldown so repeated taps don't spam).
     const now = Date.now();

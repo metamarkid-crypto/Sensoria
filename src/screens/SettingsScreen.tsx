@@ -26,7 +26,6 @@ export default function SettingsScreen() {
   const webPaymentActive = useAACStore((s) => s.webPaymentActive);
   const webPaymentLoaded = useAACStore((s) => s.webPaymentLoaded);
   const premium = useAACStore((s) => s.premium);
-  const parentBio = useAACStore((s) => s.parentBio);
 
   const liveMode = webPaymentActive === true && webPaymentLoaded;
 
@@ -45,15 +44,8 @@ export default function SettingsScreen() {
   const languageLabel =
     language === 'id' ? t('aac.langNameId') : language === 'en' ? t('aac.langNameEn') : language === 'zh' ? t('aac.langNameZh') : t('aac.langNameMs');
 
-  const parentBioSubtitle = parentBio?.name
-    ? parentBio.phone
-      ? `${parentBio.name} · ${parentBio.phone}`
-      : parentBio.name
-    : undefined;
-
   const MENU_ITEMS = [
     { id: 'profile', titleKey: 'settings.profile' as const, icon: 'person', type: 'Ionicons', action: () => navigation.navigate('UserProfile') },
-    { id: 'parentBio', titleKey: 'settings.parentBio' as const, icon: 'people', type: 'Ionicons', subtitle: parentBioSubtitle, action: () => navigation.navigate('ParentBio', { isSettings: true }) },
     { id: 'audio', titleKey: 'settings.voice' as const, icon: 'volume-high', type: 'Ionicons', action: () => navigation.navigate('VoiceSettings') },
     { id: 'display', titleKey: 'settings.appearance' as const, icon: 'color-palette', type: 'Ionicons', action: () => navigation.navigate('AppearanceSettings') },
     // Language sits right under Appearance — a global preference, not billing.

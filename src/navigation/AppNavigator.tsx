@@ -34,8 +34,6 @@ export default function AppNavigator() {
           <Stack.Screen name="WelcomeSlider" component={WelcomeSliderScreen} />
         ) : role === 'None' ? (
           <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} />
-        ) : !parentBio ? (
-          <Stack.Screen name="ParentBioOnboarding" component={ParentBioScreen} />
         ) : role === 'Child' ? (
           !childProfile ? (
             <Stack.Screen name="Onboarding" component={OnboardingScreen} />
@@ -44,7 +42,6 @@ export default function AppNavigator() {
               <Stack.Screen name="ChildAAC" component={ChildAACScreen} />
               <Stack.Screen name="Settings" component={SettingsScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="ParentBio" component={ParentBioScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="AppearanceSettings" component={AppearanceSettingsScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="VoiceSettings" component={VoiceSettingsScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="AccessibilitySettings" component={AccessibilitySettingsScreen} options={{ animation: 'slide_from_right' }} />
@@ -52,6 +49,8 @@ export default function AppNavigator() {
               <Stack.Screen name="Paywall" component={PaywallScreen} options={{ presentation: 'modal' }} />
             </>
           )
+        ) : !parentBio ? (
+          <Stack.Screen name="ParentBioOnboarding" component={ParentBioScreen} />
         ) : (
           <>
             {/* Strict-Parent entry guard: the dashboard only mounts through

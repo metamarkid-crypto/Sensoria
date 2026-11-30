@@ -75,7 +75,7 @@ export const ms: Record<TranslationKey, string> = {
 
   // ── Settings (Parent + Child) ─────────────────────────────────────────────
   'settings.headerTitle': 'Tetapan',
-  'settings.profile': 'Profil Pengguna',
+  'settings.profile': 'Profil Anak',
   'settings.voice': 'Suara & Pertuturan',
   'settings.appearance': 'Paparan',
   'settings.accessibility': 'Aksesibiliti',
@@ -486,6 +486,9 @@ export const ms: Record<TranslationKey, string> = {
   'calm.doneBtn': 'Saya Sudah Tenang',
   'calm.spokenPrompt': 'Bertenang ya, tarik nafas perlahan, kamu selamat.',
   'calm.parentNotified': 'Ibu bapa telah dimaklumkan',
+  'calm.safeHint': 'Kamu selamat di sini • Ikuti irama perlahan ini',
+  'calm.soundOn': 'Suara Lembut',
+  'calm.soundOff': 'Senyap',
   'calm.parentAlertText': '💗 {name} menekan butang Perlu Tenang dan memerlukan bantuan.',
   'home.exportReport': 'Eksport',
   'home.exportReportTitle': 'Laporan Komunikasi AAC {name}',

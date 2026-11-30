@@ -184,7 +184,17 @@ const replayCloudOp = async (op: string, payload: any): Promise<'done' | 'retry'
       return error ? 'retry' : 'done';
     }
     case 'child_devices.upsert': {
-      const { error } = await supabase.from('child_devices').upsert(payload);
+      if (payload?.parent_device_id) {
+        await supabase
+          .from('devices')
+          .upsert(
+            { id: payload.parent_device_id, role: 'Parent', last_seen: new Date().toISOString() },
+            { onConflict: 'id', ignoreDuplicates: true },
+          );
+      }
+      const { error } = await supabase
+        .from('child_devices')
+        .upsert(payload, { onConflict: 'parent_device_id' });
       return error ? 'retry' : 'done';
     }
     case 'child_profiles.settings': {

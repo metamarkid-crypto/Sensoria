@@ -77,13 +77,13 @@ export default function ParentBioScreen() {
     setIsSaving(true);
 
     try {
-      // 1. Update local Zustand store FIRST (offline-first).
-      //    In onboarding mode this immediately transitions AppNavigator to the
-      //    next screen (Child Onboarding or Parent Dashboard).
-      setParentBio({ name: cleanName, phone: cleanPhone });
-
-      // 2. Sync to Supabase `child_devices` (queued in SQLite outbox if offline).
+      // 1. Sync to Supabase `child_devices` FIRST (falls back to SQLite outbox
+      //    if offline) so the DB row is committed before onboarding unmounts.
       const { synced } = await saveParentBio(deviceId, { name: cleanName, phone: cleanPhone });
+
+      // 2. Update local Zustand store — in onboarding mode this smoothly
+      //    transitions AppNavigator into ParentDashboard.
+      setParentBio({ name: cleanName, phone: cleanPhone });
 
       if (isSettings) {
         Toast.show({

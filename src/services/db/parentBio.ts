@@ -36,7 +36,19 @@ export const saveParentBio = async (
   };
 
   try {
-    const { error } = await supabase.from('child_devices').upsert(payload);
+    // Ensure the parent device row exists in `public.devices` first so the
+    // foreign key `child_devices.parent_device_id -> devices(id)` never fails
+    // when ParentBioScreen runs immediately after RoleSelection.
+    await supabase
+      .from('devices')
+      .upsert(
+        { id: deviceId, role: 'Parent', last_seen: new Date().toISOString() },
+        { onConflict: 'id', ignoreDuplicates: true },
+      );
+
+    const { error } = await supabase
+      .from('child_devices')
+      .upsert(payload, { onConflict: 'parent_device_id' });
     if (error) {
       await queueCloudOp('child_devices.upsert', payload);
       return { synced: false };

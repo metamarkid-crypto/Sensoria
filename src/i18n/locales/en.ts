@@ -66,7 +66,7 @@ export const en: Record<TranslationKey, string> = {
 
   // ── Settings (Parent + Child) ─────────────────────────────────────────────
   'settings.headerTitle': 'Settings',
-  'settings.profile': 'User Profile',
+  'settings.profile': 'Child Profile',
   'settings.voice': 'Voice & Speech',
   'settings.appearance': 'Appearance',
   'settings.accessibility': 'Accessibility',
@@ -477,6 +477,9 @@ export const en: Record<TranslationKey, string> = {
   'calm.doneBtn': 'I Feel Calm Now',
   'calm.spokenPrompt': 'Take a slow breath, you are safe.',
   'calm.parentNotified': 'Parent has been notified',
+  'calm.safeHint': 'You are safe here • Follow this gentle rhythm',
+  'calm.soundOn': 'Soft Voice',
+  'calm.soundOff': 'Silent',
   'calm.parentAlertText': '💗 {name} tapped Need Calm and may need comfort.',
   'home.exportReport': 'Export',
   'home.exportReportTitle': 'AAC Communication Report — {name}',

@@ -66,7 +66,7 @@ export const zh: Record<TranslationKey, string> = {
 
   // ── Settings (Parent + Child) ─────────────────────────────────────────────
   'settings.headerTitle': '设置',
-  'settings.profile': '用户资料',
+  'settings.profile': '孩子资料',
   'settings.voice': '声音与语言',
   'settings.appearance': '外观',
   'settings.accessibility': '无障碍',
@@ -477,6 +477,9 @@ export const zh: Record<TranslationKey, string> = {
   'calm.doneBtn': '我感觉好多了',
   'calm.spokenPrompt': '放松一下，慢慢深呼吸，你很安全。',
   'calm.parentNotified': '已轻柔通知家长',
+  'calm.safeHint': '你在这里很安全 • 跟着节奏慢慢呼吸',
+  'calm.soundOn': '轻柔语音',
+  'calm.soundOff': '静音',
   'calm.parentAlertText': '💗 {name} 点击了需要冷静按钮，可能需要陪伴。',
   'home.exportReport': '导出',
   'home.exportReportTitle': '{name} 的 AAC 沟通报告',

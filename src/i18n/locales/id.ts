@@ -70,7 +70,7 @@ export const id = {
 
   // ── Settings (Parent + Child) ─────────────────────────────────────────────
   'settings.headerTitle': 'Pengaturan',
-  'settings.profile': 'Profil Pengguna',
+  'settings.profile': 'Profil Anak',
   'settings.voice': 'Suara & Bicara',
   'settings.appearance': 'Tampilan',
   'settings.accessibility': 'Aksesibilitas',
@@ -481,6 +481,9 @@ export const id = {
   'calm.doneBtn': 'Aku Sudah Tenang',
   'calm.spokenPrompt': 'Tenang ya, tarik napas pelan, kamu aman.',
   'calm.parentNotified': 'Orang tua sudah diberi tahu',
+  'calm.safeHint': 'Kamu aman di sini • Ikuti irama pelan ini',
+  'calm.soundOn': 'Suara Lembut',
+  'calm.soundOff': 'Hening',
   'calm.parentAlertText': '💗 {name} menekan tombol Butuh Tenang dan membutuhkan pendampingan.',
   'home.exportReport': 'Ekspor',
   'home.exportReportTitle': 'Laporan Komunikasi AAC {name}',
