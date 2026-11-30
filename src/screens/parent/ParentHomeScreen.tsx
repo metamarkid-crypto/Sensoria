@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Modal } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, Share } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { supabase, sendAACMessage } from '../../services/db/supabase';
 import { queuePendingMessage, getMessagesCache, appendMessageToCache } from '../../services/db/sqlite';
 import {
   computeActivity,
+  computeTherapyReport,
+  formatTherapyReportText,
   EMPTY_ACTIVITY,
   rangeStartMs,
   type ActivityStats,
@@ -67,6 +69,7 @@ export default function ParentHomeScreen() {
 
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [activity, setActivity] = useState<ActivityStats>(EMPTY_ACTIVITY);
+  const [activityRows, setActivityRows] = useState<Array<{ sender_role?: string; text_content?: string | null; timestamp?: unknown }>>([]);
   // Bumped on every child realtime INSERT so the active range re-fetches —
   // a live tap on the child's board is reflected in the stats immediately.
   const [refreshTick, setRefreshTick] = useState<number>(0);
@@ -76,6 +79,7 @@ export default function ParentHomeScreen() {
   const selectTab = (tab: TabId) => {
     if (tab === activeTab) return;
     setActivity(EMPTY_ACTIVITY);
+    setActivityRows([]);
     setActiveTab(tab);
   };
 
@@ -242,14 +246,48 @@ export default function ParentHomeScreen() {
 
       if (cancelled) return;
 
-      // Degrade to zeros — never show a half-baked or stale widget.
-      setActivity(computeActivity(error ? [] : (data ?? []), activeTab, nowMs));
+      let rows = !error && data ? data : [];
+      if (error && pairingCode) {
+        const cached = await getMessagesCache(pairingCode, 300);
+        rows = cached.filter((m: any) => Number(m.timestamp) >= startMs);
+      }
+
+      setActivityRows(rows);
+      setActivity(computeActivity(rows, activeTab, nowMs));
     })();
 
     return () => {
       cancelled = true;
     };
   }, [pairingCode, activeTab, refreshTick]);
+
+  const handleExportReport = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const activeTabObj = ACTIVITY_TABS.find((tab) => tab.id === activeTab);
+    const rangeLabel = activeTabObj ? t(activeTabObj.labelKey) : activeTab;
+    const childName = childProfile?.nickname || childProfile?.full_name || t('aac.childFallback');
+    const report = computeTherapyReport(activityRows);
+    const text = formatTherapyReportText({
+      childName,
+      rangeLabel,
+      generatedDate: formatDate(new Date().toISOString()),
+      report,
+    });
+
+    try {
+      await Share.share({
+        title: t('home.exportReportTitle', { name: childName }),
+        message: text,
+      });
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: t('common.failed'),
+        text2: t('home.exportReportFailed'),
+        position: 'top',
+      });
+    }
+  };
 
   const handleQuickReply = async (text: string) => {
     if (!pairingCode) return;
@@ -436,12 +474,32 @@ export default function ParentHomeScreen() {
 
       {/* NEW WIDGET: Comprehensive Activity */}
       <View style={[styles.card, { padding: 0, overflow: 'hidden' }]}>
-        <View style={{ padding: 16 }}>            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <View style={{ padding: 16 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
             <View style={styles.sectionTitleRow}>
               <FontAwesome5 name="chart-line" size={16} color="#00B5B8" />
               <Text style={styles.widgetTitle}>{t('home.activity')}</Text>
             </View>
-            <FontAwesome5 name="ellipsis-h" size={16} color="#94A3B8" />
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                backgroundColor: '#F0FDFA',
+                borderWidth: 1,
+                borderColor: '#99F6E4',
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+              }}
+              onPress={handleExportReport}
+              activeOpacity={0.75}
+            >
+              <FontAwesome5 name="file-export" size={12} color="#0D9488" />
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F766E' }}>
+                {t('home.exportReport')}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           {/* Activity Tabs */}

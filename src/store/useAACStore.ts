@@ -210,6 +210,7 @@ export interface AACState {
   holdDuration: number;
   ignoreRepeat: boolean;
   releaseToSpeak: boolean;
+  calmButtonEnabled: boolean;
 
   // App Content (Offline-First)
   aboutContent: AboutContent | null;
@@ -226,8 +227,9 @@ export interface AACState {
     lastAddress: string | null;
   };
   
-  // Parent Identity
+  // Parent Identity & Contact Bio (synced to child_devices)
   localParentName: string;
+  parentBio: { name: string; phone: string } | null;
 
   /**
    * Stealth kill-switch from `app_settings.web_payment_active`. EPHEMERAL by
@@ -266,6 +268,7 @@ export interface AACState {
   setHoldDuration: (duration: number) => void;
   setIgnoreRepeat: (status: boolean) => void;
   setReleaseToSpeak: (status: boolean) => void;
+  setCalmButtonEnabled: (status: boolean) => void;
   
   setAboutContent: (content: AboutContent) => void;
   addCustomQuickReply: (text: string) => void;
@@ -273,6 +276,7 @@ export interface AACState {
   
   setChildStatus: (status: Partial<AACState['childStatus']>) => void;
   setLocalParentName: (name: string) => void;
+  setParentBio: (bio: { name: string; phone: string } | null) => void;
   /**
    * Apply a settings patch that came from the PEER device (parent ⇄ child).
    * Whitelisted + validated, writes only values that actually changed, and
@@ -349,11 +353,13 @@ export const useAACStore = create<AACState>()(
       holdDuration: 0,
       ignoreRepeat: false,
       releaseToSpeak: false,
+      calmButtonEnabled: true,
       
       aboutContent: null,
       customQuickReplies: ['Mama di sini', 'Tunggu sebentar ya', 'Makan dulu yuk'],
       childStatus: { isOnline: false, lastSeen: null, lat: null, lng: null, lastAddress: null },
       localParentName: 'Orang Tua',
+      parentBio: null,
       webPaymentActive: false,
       webPaymentLoaded: false,
       premium: INITIAL_PREMIUM(),
@@ -384,6 +390,7 @@ export const useAACStore = create<AACState>()(
       setHoldDuration: (duration) => set({ holdDuration: duration }),
       setIgnoreRepeat: (status) => set({ ignoreRepeat: status }),
       setReleaseToSpeak: (status) => set({ releaseToSpeak: status }),
+      setCalmButtonEnabled: (status) => set({ calmButtonEnabled: status }),
       
       applySettingsPatch: (patch) => {
         const current = get();
@@ -417,6 +424,11 @@ export const useAACStore = create<AACState>()(
         childStatus: { ...state.childStatus, ...status } 
       })),
       setLocalParentName: (name) => set({ localParentName: name }),
+      setParentBio: (bio) =>
+        set((state) => ({
+          parentBio: bio,
+          localParentName: bio?.name?.trim() ? bio.name.trim() : state.localParentName,
+        })),
 
       // --- Stealth kill-switch (web_payment_active) ---
       // Shared single source of truth so Paywall / Home banner / Settings row

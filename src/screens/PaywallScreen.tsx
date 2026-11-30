@@ -7,11 +7,12 @@ import {
   ActivityIndicator,
   ScrollView,
   AppState,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import * as WebBrowser from 'expo-web-browser';
+import { WebView } from 'react-native-webview';
 import Toast from 'react-native-toast-message';
 import { useAACStore } from '../store/useAACStore';
 import { createCheckoutSession } from '../services/db/paywall';
@@ -24,29 +25,14 @@ import { formatDate } from '../utils/format';
 const PAY_RESULT_URL = 'sensoria://pay-result';
 
 /**
- * PaywallScreen — Browser Checkout (multi-provider, Master Blueprint).
+ * PaywallScreen — In-App WebView Checkout.
  *
  * Rendered as a full-screen modal from the Root Stack when a gated feature is
  * hit while `isPremium === false` (or the trial has expired).
  *
- * Two operating modes, driven by `app_settings.web_payment_active`:
- *   • false (App Review) → generic "coming soon" breakdown, NO pricing/payment.
- *   • true  (Live)       → one CTA opens the SYSTEM BROWSER on our backend's
- *                          checkout page (/pay/<token>). The PAGE — not the
- *                          app — lists the Combo plans (1/6/12 bln) and the
- *                          payment providers per region (QRIS for Indonesia,
- *                          DuitNow QR / FPX / card via toyyibPay for Malaysia).
- *
- * WHY a browser (not in-app QR): one backend page serves BOTH countries and
- * every provider it lists stays outside the binary — no payment-gateway SDKs,
- * no app update to change a price or add a channel. The checkout session is a
- * short-lived signed token binding the purchase to THIS child's uuid, so
- * entitlements stay consistent no matter which linked parent's device opens
- * the link.
- *
- * After the browser closes (or the app regains focus) we re-read
- * `refreshEntitlement()` — the subscriptions table is the single source of
- * truth; a "Saya Sudah Bayar" nudge re-checks on demand.
+ * Opening `/pay/<token>` inside an in-app WebView keeps the checkout flow
+ * contained inside Sensoria without bouncing the user out to Chrome, and
+ * intercepts `sensoria://pay-result` to refresh entitlement immediately.
  */
 
 type FlowStage = 'idle' | 'requesting' | 'waiting' | 'verifying';
@@ -72,6 +58,8 @@ export default function PaywallScreen() {
   const webPaymentLoaded = useAACStore((s) => s.webPaymentLoaded);
   const [stage, setStage] = useState<FlowStage>('idle');
   const [renewalMode, setRenewalMode] = useState(false);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [webLoading, setWebLoading] = useState(true);
 
   const appStateSub = useRef<{ remove: () => void } | null>(null);
   useEffect(() => {
@@ -99,6 +87,24 @@ export default function PaywallScreen() {
 
   const goBack = () => navigation.goBack();
 
+  const handleCloseWebView = async (resultUrl?: string) => {
+    setCheckoutUrl(null);
+    await refreshEntitlement();
+    const isPremiumNow = useAACStore.getState().premium.isPremium;
+    if (isPremiumNow) {
+      Toast.show({ type: 'success', text1: t('paywall.toastPaid'), text2: t('paywall.toastPaidDesc'), position: 'top' });
+      setStage('idle');
+      setTimeout(goBack, 900);
+    } else if (resultUrl?.includes('status=expired')) {
+      setStage('idle');
+      Toast.show({ type: 'info', text1: t('common.failed'), text2: t('paywall.toastExpiredDesc'), position: 'top' });
+    } else if (useAACStore.getState().webPaymentActive) {
+      setStage('waiting');
+    } else {
+      setStage('idle');
+    }
+  };
+
   const handleOpenBrowser = async () => {
     const targetChildId =
       role === 'Parent'
@@ -111,38 +117,12 @@ export default function PaywallScreen() {
     setStage('requesting');
     try {
       const session = await createCheckoutSession(targetChildId, language);
+      setWebLoading(true);
+      setCheckoutUrl(session.url);
       setStage('waiting');
-      const result = await WebBrowser.openAuthSessionAsync(session.url, PAY_RESULT_URL, { enableBarCollapsing: true });
-      await refreshEntitlement();
-      const isPremiumNow = useAACStore.getState().premium.isPremium;
-      if (isPremiumNow) {
-        Toast.show({ type: 'success', text1: t('paywall.toastPaid'), text2: t('paywall.toastPaidDesc'), position: 'top' });
-        setStage('idle');
-        setTimeout(goBack, 900);
-      } else if (result.type === 'success' && result.url?.includes('status=expired')) {
-        setStage('idle');
-        Toast.show({ type: 'info', text1: t('common.failed'), text2: t('paywall.toastExpiredDesc'), position: 'top' });
-      } else if (useAACStore.getState().webPaymentActive) {
-        setStage('waiting');
-      } else {
-        setStage('idle');
-      }
     } catch (e) {
       setStage('idle');
       const code = e instanceof Error ? e.message : '';
-      // WebBrowser throws when no browser app can handle the URL.
-      if (code.includes('ERR_WEB_BROWSER') || code.includes('ActivityNotFound')) {
-        Toast.show({
-          type: 'error',
-          text1: t('paywall.toastBrowserFailedTitle'),
-          text2: t('paywall.toastBrowserFailed'),
-          position: 'top',
-        });
-        return;
-      }
-      // paywall.ts throws stable error CODES (PAYMENT_SERVER_TIMEOUT /
-      // CHECKOUT_NO_URL / QRIS_SIGNATURE_REJECTED) — map them to localized
-      // toasts. Anything else is a raw transport error shown as-is.
       const localizedCode =
         code === 'PAYMENT_SERVER_TIMEOUT' ||
         code === 'CHECKOUT_NO_URL' ||
@@ -397,12 +377,103 @@ export default function PaywallScreen() {
           </View>
         </View>
       ) : null}
+
+      {/* In-App WebView Checkout Modal — keeps payment inside Sensoria */}
+      <Modal
+        visible={checkoutUrl !== null}
+        animationType="slide"
+        onRequestClose={() => {
+          void handleCloseWebView();
+        }}
+      >
+        <SafeAreaView style={styles.webModal}>
+          <View style={styles.webHeader}>
+            <View style={styles.webHeaderLeft}>
+              <FontAwesome5 name="lock" size={14} color="#0D9488" />
+              <Text style={styles.webHeaderTitle} numberOfLines={1}>
+                {t('paywall.webviewTitle')}
+              </Text>
+              {webLoading ? <ActivityIndicator size="small" color="#00B5B8" style={{ marginLeft: 8 }} /> : null}
+            </View>
+            <TouchableOpacity
+              style={styles.webCloseBtn}
+              onPress={() => {
+                void handleCloseWebView();
+              }}
+              activeOpacity={0.75}
+            >
+              <FontAwesome5 name="times" size={16} color="#475569" />
+            </TouchableOpacity>
+          </View>
+
+          {checkoutUrl ? (
+            <WebView
+              source={{ uri: checkoutUrl }}
+              style={styles.webView}
+              javaScriptEnabled
+              domStorageEnabled
+              startInLoadingState
+              onLoadStart={() => setWebLoading(true)}
+              onLoadEnd={() => setWebLoading(false)}
+              onShouldStartLoadWithRequest={(req) => {
+                if (req.url.startsWith(PAY_RESULT_URL)) {
+                  void handleCloseWebView(req.url);
+                  return false;
+                }
+                return true;
+              }}
+              onNavigationStateChange={(nav) => {
+                if (nav.url?.includes('/done')) {
+                  void refreshEntitlement();
+                }
+              }}
+            />
+          ) : null}
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
+  webModal: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  webHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  webHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 8,
+  },
+  webHeaderTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#11427B',
+  },
+  webCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webView: {
     flex: 1,
     backgroundColor: '#F8FAFC',
   },

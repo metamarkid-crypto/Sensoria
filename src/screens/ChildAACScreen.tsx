@@ -12,6 +12,7 @@ import { logger } from '../utils/logger';
 import Toast from 'react-native-toast-message';
 import AACGrid from '../components/sensory/AACGrid';
 import SentenceStrip from '../components/sensory/SentenceStrip';
+import CalmModeModal from '../components/sensory/CalmModeModal';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
@@ -127,8 +128,12 @@ export default function ChildAACScreen() {
     language, childProfile, pairingCode, deviceId, 
     speakOnTap,
     highContrast,
+    calmButtonEnabled,
     premium, webPaymentActive
   } = useAACStore();
+  const [showCalmMode, setShowCalmMode] = useState(false);
+  const [calmParentNotified, setCalmParentNotified] = useState(false);
+  const lastCalmNotifyRef = useRef<number>(0);
   const { t } = useTranslation();
 
   // ── Compassionate Child access ("Compassionate Child, Strict Parent") ──
@@ -889,6 +894,43 @@ export default function ChildAACScreen() {
     { id: 'color', labelKey: 'aac.catColor', icon: 'palette', color: '#E9D5FF', rgba: '233, 213, 255' },
   ] as const;
 
+  const handleOpenCalmMode = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setShowCalmMode(true);
+    void playTTS(t('calm.spokenPrompt'), language, 'Child');
+
+    // Notify linked parent gently (with 30s cooldown so repeated taps don't spam).
+    const now = Date.now();
+    if (isParentLinked && pairingCode && now - lastCalmNotifyRef.current > 30_000) {
+      lastCalmNotifyRef.current = now;
+      setCalmParentNotified(true);
+      const childName = childProfile?.nickname || t('aac.childFallback');
+      const calmMsg = t('calm.parentAlertText', { name: childName });
+      const payload = {
+        sender: 'Child' as const,
+        senderName: childName,
+        text: calmMsg,
+        timestamp: now,
+        location: location ? { latitude: location.coords.latitude, longitude: location.coords.longitude } : null,
+      };
+      void sendAACMessage(pairingCode, payload).then((delivered) => {
+        if (!delivered) {
+          void queuePendingMessage({
+            channel_id: pairingCode,
+            sender_role: payload.sender,
+            sender_name: payload.senderName,
+            text_content: payload.text,
+            timestamp: payload.timestamp,
+            location_lat: payload.location?.latitude ?? null,
+            location_lng: payload.location?.longitude ?? null,
+          });
+        }
+      });
+    } else {
+      setCalmParentNotified(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
       <View style={styles.header}>
@@ -904,6 +946,16 @@ export default function ChildAACScreen() {
         </View>
         
         <View style={styles.headerRight}>
+          {calmButtonEnabled ? (
+            <TouchableOpacity
+              style={[styles.iconButton, { backgroundColor: '#FFF1F2' }]}
+              onPress={handleOpenCalmMode}
+              accessibilityLabel={t('calm.title')}
+            >
+              <FontAwesome5 name="heart" size={19} color="#F43F5E" solid />
+            </TouchableOpacity>
+          ) : null}
+
           <TouchableOpacity style={styles.iconButton} onPress={handleAddCustomWord}>
             <FontAwesome5 name="camera" size={20} color="#00B5B8" />
           </TouchableOpacity>
@@ -1125,6 +1177,13 @@ export default function ChildAACScreen() {
           </View>
         </Pressable>
       </Modal>
+
+      {/* Layar Regulasi Sensorik ("Aku Butuh Tenang") */}
+      <CalmModeModal
+        visible={showCalmMode}
+        onClose={() => setShowCalmMode(false)}
+        parentNotified={calmParentNotified}
+      />
     </SafeAreaView>
   );
 }

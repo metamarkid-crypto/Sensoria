@@ -184,6 +184,40 @@ check('computeActivity: counts messages, requests, responses, uniqueWords', {
   uniqueWords: 4, // saya, mau, makan, minum
 });
 
+const therapyReport = analyticsMod.computeTherapyReport(sampleRows, 'today', NOW);
+check('computeTherapyReport: computes MLU, uniqueWords, and topWords', {
+  totalMessages: therapyReport.totalMessages,
+  childMessages: therapyReport.childMessages,
+  parentResponses: therapyReport.parentResponses,
+  uniqueWords: therapyReport.uniqueWords,
+  mlu: therapyReport.mlu,
+  topFirstCount: therapyReport.topWords[0]?.count,
+  hasPeakWindow: typeof therapyReport.peakWindow === 'string' && therapyReport.peakWindow.includes('–'),
+}, {
+  totalMessages: 3,
+  childMessages: 2,
+  parentResponses: 1,
+  uniqueWords: 4,
+  mlu: 3, // (3 + 3) / 2
+  topFirstCount: 2,
+  hasPeakWindow: true,
+});
+const reportText = analyticsMod.formatTherapyReportText({
+  childName: 'Via',
+  rangeLabel: 'Hari Ini',
+  generatedDate: '30/11/2026',
+  report: therapyReport,
+});
+check('formatTherapyReportText: includes child name, MLU, and Sensoria header', {
+  hasHeader: reportText.includes('SENSORIA'),
+  hasChild: reportText.includes('Via'),
+  hasMlu: reportText.includes('3 kata/kalimat'),
+}, {
+  hasHeader: true,
+  hasChild: true,
+  hasMlu: true,
+});
+
 // ── 6. Visual Reply Assets (ID / EN / ZH / MS) ───────────────────────────────
 const replyAssetsMod = loadTsModule('src/assets/replyAssets.ts', {
   '../../assets/replies/oke.png': 'ASSET_OKE',

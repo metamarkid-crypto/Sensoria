@@ -36,6 +36,7 @@ export const SYNCED_SETTING_KEYS = [
   'holdDuration',
   'ignoreRepeat',
   'releaseToSpeak',
+  'calmButtonEnabled',
 ] as const;
 
 export type SyncedSettingKey = (typeof SYNCED_SETTING_KEYS)[number];
@@ -63,6 +64,7 @@ const BOOLEAN_KEYS: readonly SyncedSettingKey[] = [
   'soundFeedback',
   'ignoreRepeat',
   'releaseToSpeak',
+  'calmButtonEnabled',
 ];
 
 const STRING_KEYS: readonly SyncedSettingKey[] = ['selectedVoice'];

@@ -39,6 +39,7 @@ export default function ParentSettingsListScreen() {
   const webPaymentActive = useAACStore((s) => s.webPaymentActive);
   const webPaymentLoaded = useAACStore((s) => s.webPaymentLoaded);
   const premium = useAACStore((s) => s.premium);
+  const parentBio = useAACStore((s) => s.parentBio);
 
   const liveMode = webPaymentActive === true && webPaymentLoaded;
 
@@ -70,11 +71,18 @@ export default function ParentSettingsListScreen() {
   const languageLabel =
     language === 'id' ? t('aac.langNameId') : language === 'en' ? t('aac.langNameEn') : language === 'zh' ? t('aac.langNameZh') : t('aac.langNameMs');
 
+  const parentBioSubtitle = parentBio?.name
+    ? parentBio.phone
+      ? `${parentBio.name} · ${parentBio.phone}`
+      : parentBio.name
+    : undefined;
+
   // Hierarchy: billing sits LOW in the list — directly above "Tentang Sensoria
   // AAC" and slightly separated from the functional settings — so an
   // accessibility/medical app never opens on a sales pitch.
   const mainSettingsItems: SettingsItem[] = [
     { id: '1', titleKey: 'settings.profile', icon: 'user', iconColor: '#11427B', iconBg: '#F0F9FF', route: 'UserProfile' },
+    { id: '1b', titleKey: 'settings.parentBio', subtitle: parentBioSubtitle, icon: 'user-shield', iconColor: '#0D9488', iconBg: '#F0FDFA', onPress: () => navigation.navigate('ParentBio', { isSettings: true }) },
     { id: '2', titleKey: 'settings.voice', icon: 'volume-up', iconColor: '#11427B', iconBg: '#F0F9FF', route: 'VoiceSettings' },
     { id: '3', titleKey: 'settings.appearance', icon: 'palette', iconColor: '#11427B', iconBg: '#F0F9FF', route: 'AppearanceSettings' },
     // Language sits right under Appearance — a global preference, not billing.

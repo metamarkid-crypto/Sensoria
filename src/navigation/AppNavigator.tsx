@@ -12,6 +12,7 @@ import VoiceSettingsScreen from '../screens/VoiceSettingsScreen';
 import AccessibilitySettingsScreen from '../screens/AccessibilitySettingsScreen';
 import AboutScreen from '../screens/AboutScreen';
 import PaywallScreen from '../screens/PaywallScreen';
+import ParentBioScreen from '../screens/ParentBioScreen';
 import ParentAccessGate from '../components/parent/ParentAccessGate';
 import { useAACStore } from '../store/useAACStore';
 
@@ -23,6 +24,7 @@ export const navigationRef = createNavigationContainerRef<any>();
 export default function AppNavigator() {
   const role = useAACStore((state) => state.role);
   const childProfile = useAACStore((state) => state.childProfile);
+  const parentBio = useAACStore((state) => state.parentBio);
   const hasSeenOnboarding = useAACStore((state) => state.hasSeenOnboarding);
 
   return (
@@ -32,6 +34,8 @@ export default function AppNavigator() {
           <Stack.Screen name="WelcomeSlider" component={WelcomeSliderScreen} />
         ) : role === 'None' ? (
           <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} />
+        ) : !parentBio ? (
+          <Stack.Screen name="ParentBioOnboarding" component={ParentBioScreen} />
         ) : role === 'Child' ? (
           !childProfile ? (
             <Stack.Screen name="Onboarding" component={OnboardingScreen} />
@@ -40,6 +44,7 @@ export default function AppNavigator() {
               <Stack.Screen name="ChildAAC" component={ChildAACScreen} />
               <Stack.Screen name="Settings" component={SettingsScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ animation: 'slide_from_right' }} />
+              <Stack.Screen name="ParentBio" component={ParentBioScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="AppearanceSettings" component={AppearanceSettingsScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="VoiceSettings" component={VoiceSettingsScreen} options={{ animation: 'slide_from_right' }} />
               <Stack.Screen name="AccessibilitySettings" component={AccessibilitySettingsScreen} options={{ animation: 'slide_from_right' }} />
@@ -58,6 +63,7 @@ export default function AppNavigator() {
             {/* The Settings sub-screens MUST be registered at the Root Stack level 
                 so they render Full Screen, hiding the Bottom Tabs when pushed */}
             <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="ParentBio" component={ParentBioScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="AppearanceSettings" component={AppearanceSettingsScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="VoiceSettings" component={VoiceSettingsScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="AccessibilitySettings" component={AccessibilitySettingsScreen} options={{ animation: 'slide_from_right' }} />

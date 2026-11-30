@@ -94,7 +94,14 @@ check('diff keeps changed keys', diffSettingsPatch({ volume: 0.5 }, { volume: 0.
 // 9 ── whitelist integrity: every key is a real mirrored setting, no duplicates
 const unique = new Set(SYNCED_SETTING_KEYS);
 check('whitelist has no duplicates', unique.size, SYNCED_SETTING_KEYS.length);
-check('whitelist is non-empty', SYNCED_SETTING_KEYS.length, 15);
+check('whitelist is non-empty', SYNCED_SETTING_KEYS.length, 16);
+check('calmButtonEnabled boolean passes & non-boolean drops', {
+  valid: sanitizeSettingsPatch({ calmButtonEnabled: false }),
+  invalid: sanitizeSettingsPatch({ calmButtonEnabled: 'yes' }),
+}, {
+  valid: { calmButtonEnabled: false },
+  invalid: {},
+});
 
 console.log(failures === 0 ? '\nALL SETTINGS MIRROR CHECKS PASS' : `\nFAILURES: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

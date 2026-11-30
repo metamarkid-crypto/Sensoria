@@ -14,7 +14,8 @@ export default function AccessibilitySettingsScreen() {
   const { 
     holdDuration, setHoldDuration,
     ignoreRepeat, setIgnoreRepeat,
-    releaseToSpeak, setReleaseToSpeak
+    releaseToSpeak, setReleaseToSpeak,
+    calmButtonEnabled, setCalmButtonEnabled,
   } = useAACStore();
   // Shared mirror write path (local + instant peer push + offline-queued cloud).
   const { syncSettings: debouncedSync } = useSettingsSync();
@@ -32,6 +33,11 @@ export default function AccessibilitySettingsScreen() {
   const toggleReleaseToSpeak = (val: boolean) => {
     setReleaseToSpeak(val);
     debouncedSync({ releaseToSpeak: val });
+  };
+
+  const toggleCalmButton = (val: boolean) => {
+    setCalmButtonEnabled(val);
+    debouncedSync({ calmButtonEnabled: val });
   };
 
   return (
@@ -97,6 +103,19 @@ export default function AccessibilitySettingsScreen() {
             trackColor={{ false: '#E2E8F0', true: '#2488FF' }}
             thumbColor={'#FFFFFF'}
             disabled={holdDuration > 0} // Usually mutually exclusive conceptually, but handled in logic
+          />
+        </View>
+
+        <View style={styles.toggleRow}>
+          <View style={styles.toggleTextContainer}>
+            <Text style={styles.toggleLabel}>{t('accessibility.calmButton')}</Text>
+            <Text style={styles.toggleDesc}>{t('accessibility.calmButtonDesc')}</Text>
+          </View>
+          <Switch
+            value={calmButtonEnabled}
+            onValueChange={toggleCalmButton}
+            trackColor={{ false: '#E2E8F0', true: '#2488FF' }}
+            thumbColor={'#FFFFFF'}
           />
         </View>
 

@@ -56,8 +56,11 @@ export const planIncomingAlert = ({
   // (3) Notifikasi dimatikan di pengaturan app: banner tetap, suara tidak.
   if (!notificationsEnabled) return { showBanner, speak: false, reason: 'disabled' };
 
-  // (4) Anak mode Balasan Visual: gambar yang bicara, bukan suara.
-  if (childReceiver && visualRepliesEnabled) return { showBanner, speak: false, reason: 'visual-reply' };
+  // (4) Anak mode Balasan Visual: tampilkan modal gambar besar BESERTA suara
+  // (multimodal visual + audio agar pemahaman anak lebih optimal).
+  if (childReceiver && visualRepliesEnabled) {
+    return { showBanner, speak: true, reason: 'visual-reply' };
+  }
 
   // (1)+(2) App terbuka → app bicara; background → banner senyap + TTS.
   return { showBanner, speak: true, reason: appActive ? 'foreground' : 'background' };

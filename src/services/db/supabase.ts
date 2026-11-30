@@ -183,6 +183,10 @@ const replayCloudOp = async (op: string, payload: any): Promise<'done' | 'retry'
       const { error } = await supabase.from('child_profiles').upsert(payload);
       return error ? 'retry' : 'done';
     }
+    case 'child_devices.upsert': {
+      const { error } = await supabase.from('child_devices').upsert(payload);
+      return error ? 'retry' : 'done';
+    }
     case 'child_profiles.settings': {
       // Remote-merge: the queued payload holds ONLY the fields this device
       // edited. Re-fetching first means a settings change made from another

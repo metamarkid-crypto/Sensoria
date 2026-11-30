@@ -62,10 +62,15 @@ check('disabled (foreground): no banner, no sound', planIncomingAlert({ ...base,
   reason: 'disabled',
 });
 
-// 4 — Balasan Visual hanya memblokir suara di perangkat ANAK
-check('child + visual replies: silent', planIncomingAlert({ ...base, childReceiver: true, visualRepliesEnabled: true }), {
+// 4 — Balasan Visual di perangkat ANAK tetap membacakan suara (gambar + voice sekaligus)
+check('child + visual replies (background): banner + speaks', planIncomingAlert({ ...base, childReceiver: true, visualRepliesEnabled: true }), {
   showBanner: true,
-  speak: false,
+  speak: true,
+  reason: 'visual-reply',
+});
+check('child + visual replies (foreground): no banner + speaks', planIncomingAlert({ ...base, appActive: true, childReceiver: true, visualRepliesEnabled: true }), {
+  showBanner: false,
+  speak: true,
   reason: 'visual-reply',
 });
 check('parent + mirrored visual flag: still speaks', planIncomingAlert({ ...base, childReceiver: false, visualRepliesEnabled: true }), {
