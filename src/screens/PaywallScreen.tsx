@@ -87,21 +87,40 @@ export default function PaywallScreen() {
 
   const goBack = () => navigation.goBack();
 
+  const checkoutBaselineRef = useRef<{
+    isPremium: boolean;
+    status: string | null;
+    expiresAt: string | null;
+  } | null>(null);
+
+  const didPaymentComplete = (resultUrl?: string): boolean => {
+    if (resultUrl?.includes('status=paid')) return true;
+    if (resultUrl?.includes('status=expired')) return false;
+    const after = useAACStore.getState().premium;
+    if (!after.isPremium) return false;
+    const before = checkoutBaselineRef.current;
+    if (!before) return false;
+    return (
+      !before.isPremium ||
+      after.expiresAt !== before.expiresAt ||
+      (before.status === 'trial' && after.status === 'active')
+    );
+  };
+
   const handleCloseWebView = async (resultUrl?: string) => {
     setCheckoutUrl(null);
     await refreshEntitlement();
-    const isPremiumNow = useAACStore.getState().premium.isPremium;
-    if (isPremiumNow) {
+    if (didPaymentComplete(resultUrl)) {
+      checkoutBaselineRef.current = null;
       Toast.show({ type: 'success', text1: t('paywall.toastPaid'), text2: t('paywall.toastPaidDesc'), position: 'top' });
       setStage('idle');
       setTimeout(goBack, 900);
     } else if (resultUrl?.includes('status=expired')) {
       setStage('idle');
       Toast.show({ type: 'info', text1: t('common.failed'), text2: t('paywall.toastExpiredDesc'), position: 'top' });
-    } else if (useAACStore.getState().webPaymentActive) {
-      setStage('waiting');
     } else {
-      setStage('idle');
+      // User closed or pressed Back without completing payment — never claim success.
+      setStage(checkoutBaselineRef.current?.isPremium ? 'idle' : 'waiting');
     }
   };
 
@@ -114,6 +133,12 @@ export default function PaywallScreen() {
       Toast.show({ type: 'error', text1: t('common.failed'), text2: t('paywall.toastAccountNotReady'), position: 'top' });
       return;
     }
+    const pNow = useAACStore.getState().premium;
+    checkoutBaselineRef.current = {
+      isPremium: pNow.isPremium,
+      status: pNow.status,
+      expiresAt: pNow.expiresAt,
+    };
     setStage('requesting');
     try {
       const referralCode = useAACStore.getState().referralCode;
@@ -147,9 +172,9 @@ export default function PaywallScreen() {
     if (stage === 'verifying') return;
     setStage('verifying');
     await refreshEntitlement();
-    const isPremiumNow = useAACStore.getState().premium.isPremium;
 
-    if (isPremiumNow) {
+    if (didPaymentComplete()) {
+      checkoutBaselineRef.current = null;
       Toast.show({ type: 'success', text1: t('paywall.toastPaid'), text2: t('paywall.toastPaidDesc'), position: 'top' });
       setStage('idle');
       setTimeout(goBack, 900);

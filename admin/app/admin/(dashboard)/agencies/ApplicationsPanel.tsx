@@ -11,6 +11,7 @@ import {
   Inbox,
   ExternalLink,
   Loader2,
+  MessageCircle,
 } from "lucide-react";
 import clsx from "clsx";
 import { Card, fmtDate } from "@/components/ui";
@@ -30,6 +31,14 @@ const KIND_LABEL: Record<string, string> = {
   other: "Lainnya",
 };
 
+function toWhatsAppUrl(phone: string | null | undefined, message: string): string {
+  const digits = String(phone ?? "").replace(/\D+/g, "");
+  let normalized = digits;
+  if (normalized.startsWith("0")) normalized = "62" + normalized.slice(1);
+  const encoded = encodeURIComponent(message);
+  return normalized ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
 export default function ApplicationsPanel({
   applications,
   pendingCount,
@@ -47,6 +56,8 @@ export default function ApplicationsPanel({
   const [issuedCredentials, setIssuedCredentials] = useState<{
     agencyId: string;
     agencyName: string;
+    contactName?: string | null;
+    contactPhone?: string | null;
     email: string;
     referralCode: string;
     tempPassword: string;
@@ -111,6 +122,8 @@ export default function ApplicationsPanel({
         setIssuedCredentials({
           agencyId: res.agencyId,
           agencyName: res.agencyName ?? approveTarget.name,
+          contactName: res.contactName ?? approveTarget.contact_name,
+          contactPhone: res.contactPhone ?? approveTarget.contact_phone,
           email: res.email,
           referralCode: res.referralCode,
           tempPassword: res.tempPassword,
@@ -142,17 +155,27 @@ export default function ApplicationsPanel({
     });
   }
 
+  function buildInviteMessage(creds: NonNullable<typeof issuedCredentials>): string {
+    const greeting = creds.contactName ? `Halo ${creds.contactName},` : "Halo Mitra Sensoria,";
+    const affiliateUrl = `https://aacsensoria.id/affiliate/?ref=${encodeURIComponent(creds.referralCode)}`;
+    return [
+      greeting,
+      `Selamat bergabung di Program Kemitraan Resmi *Sensoria AAC* (${creds.agencyName})!`,
+      ``,
+      `Berikut kredensial & tautan resmi Anda:`,
+      `• *Kode Referal:* ${creds.referralCode}`,
+      `• *Link Affiliate Play Store:* ${affiliateUrl}`,
+      `• *Portal Partner:* https://admin.aacsensoria.id/partner/login`,
+      `• *Email Login:* ${creds.email}`,
+      `• *Sandi Sementara:* ${creds.tempPassword}`,
+      ``,
+      `Harap segera ganti sandi saat pertama kali masuk. Terima kasih telah mendampingi anak-anak Indonesia berkomunikasi!`,
+    ].join("\n");
+  }
+
   function copyCredentials() {
     if (!issuedCredentials) return;
-    const msg = [
-      `Selamat bergabung di Program Agency Sensoria AAC (${issuedCredentials.agencyName})!`,
-      `Kode Referal: ${issuedCredentials.referralCode}`,
-      `Portal Partner: https://admin.aacsensoria.id/partner/login`,
-      `Email Login: ${issuedCredentials.email}`,
-      `Sandi Sementara: ${issuedCredentials.tempPassword}`,
-      `(Harap segera ganti sandi saat pertama kali masuk).`,
-    ].join("\n");
-    navigator.clipboard.writeText(msg).then(() => setCopied(true));
+    navigator.clipboard.writeText(buildInviteMessage(issuedCredentials)).then(() => setCopied(true));
   }
 
   return (
@@ -179,10 +202,22 @@ export default function ApplicationsPanel({
                 Kredensial Partner Baru Siap Dikirim
               </p>
               <p className="mt-0.5 text-xs text-ink-soft">
-                Simpan &amp; kirim sekarang — sandi sementara tidak disimpan ulang dalam bentuk teks biasa.
+                Simpan &amp; kirim sekarang via WhatsApp — sandi sementara tidak disimpan ulang dalam bentuk teks biasa.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={toWhatsAppUrl(
+                  issuedCredentials.contactPhone,
+                  buildInviteMessage(issuedCredentials),
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#16A34A] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#15803D]"
+              >
+                <MessageCircle size={14} />
+                Kirim via WhatsApp
+              </a>
               <button type="button" onClick={copyCredentials} className="btn-primary text-xs">
                 {copied ? <Check size={14} /> : <ClipboardCopy size={14} />}
                 {copied ? "Tersalin!" : "Salin Undangan Mitra"}

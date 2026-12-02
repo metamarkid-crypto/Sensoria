@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, KeyRound, Landmark, ShieldAlert } from "lucide-react";
+import { Building2, CheckCircle2, KeyRound, Landmark, ShieldAlert } from "lucide-react";
 import { getPartnerOrNull } from "@/lib/agencyAuth";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { AgencyRow } from "@/lib/agencies";
+import { fmtIDR } from "@/components/ui";
 import { partnerSignOutAction } from "@/app/partner/login/actions";
 import { changePartnerPasswordAction, updatePartnerPayoutAccountAction } from "./actions";
 
@@ -44,17 +45,31 @@ export default async function PartnerAccountPage({
     .maybeSingle();
   const agency = agencyRow as AgencyRow | null;
 
+  const commissionLabel = agency
+    ? agency.commission_kind === "percent"
+      ? `${Number(agency.commission_value)}%`
+      : fmtIDR(Number(agency.commission_value))
+    : "—";
+
+  const discountLabel = agency
+    ? agency.discount_enabled
+      ? agency.discount_kind === "percent"
+        ? `${Number(agency.discount_value)}%`
+        : fmtIDR(Number(agency.discount_value))
+      : "Nonaktif"
+    : "—";
+
   return (
-    <main className="min-h-screen bg-cream px-4 py-10">
-      <div className={forced ? "mx-auto w-full max-w-md" : "mx-auto w-full max-w-4xl"}>
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div>
+    <main className="min-h-screen bg-cream px-4 py-6 sm:px-6 sm:py-10">
+      <div className={forced ? "mx-auto w-full max-w-md" : "mx-auto w-full max-w-5xl"}>
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <h1 className="font-display text-2xl font-bold text-ink">Akun &amp; Rekening Mitra</h1>
-            <p className="mt-1 text-sm text-ink-2">
-              {partner.email} · {partner.agencyName}
+            <p className="mt-1 truncate text-sm text-ink-2">
+              {partner.email} · {agency?.name ?? partner.agencyName}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {forced ? null : (
               <Link href="/partner" className="btn-ghost text-xs">
                 ← Kembali ke Dashboard
@@ -90,7 +105,51 @@ export default async function PartnerAccountPage({
           </p>
         ) : null}
 
-        <div className={forced ? "space-y-6" : "grid gap-6 lg:grid-cols-2"}>
+        {!forced ? (
+          <section className="glass-card mb-6 p-5 sm:p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink">
+                <Building2 size={16} className="text-primary" /> Profil &amp; Ketentuan Kemitraan
+              </h2>
+              <span
+                className={
+                  agency?.status === "active"
+                    ? "rounded-full border border-[var(--green-line)] bg-[var(--green-050)] px-3 py-0.5 text-[11px] font-bold text-[var(--green-strong)]"
+                    : "rounded-full border border-[var(--amber-line)] bg-[var(--amber-tint)] px-3 py-0.5 text-[11px] font-bold text-[var(--amber-strong)]"
+                }
+              >
+                {agency?.status === "active" ? "Mitra Aktif" : agency?.status ?? "Aktif"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-[14px] border border-[var(--line)] bg-[var(--surface-soft)] p-3.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-3">Nama Lembaga / Mitra</p>
+                <p className="mt-1 truncate text-sm font-bold text-ink">{agency?.name ?? partner.agencyName}</p>
+                <p className="mt-0.5 truncate text-xs text-ink-2">{agency?.contact_name ?? "—"}</p>
+              </div>
+              <div className="rounded-[14px] border border-[var(--line)] bg-[var(--surface-soft)] p-3.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-3">Kode Referal</p>
+                <p className="mt-1 font-mono text-base font-extrabold text-primary-deep">{partner.code ?? "—"}</p>
+                <p className="mt-0.5 text-xs text-ink-2">Diskon pembeli: {discountLabel}</p>
+              </div>
+              <div className="rounded-[14px] border border-[var(--line)] bg-[var(--surface-soft)] p-3.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-3">Kontak &amp; Email</p>
+                <p className="mt-1 truncate text-xs font-semibold text-ink">{agency?.contact_email ?? partner.email}</p>
+                <p className="mt-0.5 text-xs text-ink-2">{agency?.contact_phone ?? "Belum ada nomor WA"}</p>
+              </div>
+              <div className="rounded-[14px] border border-[var(--line)] bg-[var(--surface-soft)] p-3.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-3">Skema Komisi</p>
+                <p className="mt-1 text-base font-extrabold text-[var(--green-strong)]">{commissionLabel}</p>
+                <p className="mt-0.5 text-xs text-ink-2">
+                  Min. cair: {agency ? fmtIDR(Number(agency.min_payout ?? 0)) : "—"}
+                </p>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        <div className={forced ? "space-y-6" : "grid grid-cols-1 gap-6 lg:grid-cols-2"}>
           {forced ? null : (
             <div id="payout-account" className="glass-card p-6">
               <h2 className="mb-1 flex items-center gap-2 font-display text-base font-bold text-ink">

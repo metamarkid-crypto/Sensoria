@@ -198,7 +198,7 @@ export default function AdminDevicesTable({
             <table className="min-w-full divide-y divide-[var(--line-on-white)]">
               <thead>
                 <tr>
-                  <th className="table-head">Child</th>
+                  <th className="table-head">Device / Name</th>
                   <th className="table-head">Role</th>
                   <th className="table-head">Parents / children</th>
                   <th className="table-head">Subscription</th>
@@ -221,8 +221,15 @@ export default function AdminDevicesTable({
                   >
                     <td className="table-cell">
                       <p className="font-semibold text-ink">
-                        {i.profile?.nickname ?? "—"}
+                        {i.device.role === "Parent"
+                          ? i.parentContact?.name ?? "Orang Tua"
+                          : i.profile?.nickname ?? i.profile?.full_name ?? "—"}
                       </p>
+                      {i.device.role === "Parent" && i.parentContact?.phone ? (
+                        <p className="mt-0.5 flex items-center gap-1 text-[10.5px] font-medium text-primary-deep">
+                          <Phone size={9} /> {i.parentContact.phone}
+                        </p>
+                      ) : null}
                       <p className="font-mono text-[11px] text-ink-3">
                         {i.device.id.slice(0, 8)}…
                       </p>
@@ -264,9 +271,11 @@ export default function AdminDevicesTable({
                           >
                             {i.slotsUsed}/{i.maxParentSlots}
                           </span>
-                          {i.parentLabels.length > 0 ? (
-                            <p className="mt-0.5 text-[10px] text-ink-3">
-                              {i.parentLabels.join(", ")}
+                          {i.parentContact?.name || i.parentLabels.length > 0 ? (
+                            <p className="mt-0.5 text-[10.5px] font-medium text-ink-2">
+                              {[i.parentContact?.name, ...i.parentLabels]
+                                .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+                                .join(" · ")}
                             </p>
                           ) : null}
                           {i.parentContact?.phone ? (

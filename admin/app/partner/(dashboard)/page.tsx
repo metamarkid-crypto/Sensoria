@@ -3,6 +3,7 @@ import { BadgeCheck, HandCoins, Users } from "lucide-react";
 import { requirePartner } from "@/lib/agencyAuth";
 import { Card, EmptyState, StatCard, fmtDate, fmtIDR } from "@/components/ui";
 import { getPartnerOverview, num } from "@/lib/agencies";
+import AffiliateShareCard from "@/components/AffiliateShareCard";
 
 export const dynamic = "force-dynamic";
 
@@ -78,14 +79,7 @@ export default async function PartnerOverviewPage() {
             ? `Pembeli mendapat potongan ${agency?.discount_kind === "percent" ? `${Number(agency?.discount_value)}%` : fmtIDR(Number(agency?.discount_value))}${agency?.discount_max ? ` (maks ${fmtIDR(Number(agency.discount_max))})` : ""}.`
             : "Saat ini kode berlaku tanpa potongan harga — pendaftar tetap tercatat untuk Anda."}
         </p>
-        {code?.code ? (
-          <div className="mt-3 rounded-[14px] border border-[var(--line)] bg-[var(--surface-soft)] px-4 py-2.5 text-xs">
-            <span className="font-semibold text-ink-2">Link Affiliate Play Store: </span>
-            <span className="select-all font-mono font-bold text-primary-deep">
-              {`https://aacsensoria.id/affiliate/?ref=${encodeURIComponent(code.code)}`}
-            </span>
-          </div>
-        ) : null}
+        {code?.code ? <AffiliateShareCard code={code.code} /> : null}
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">

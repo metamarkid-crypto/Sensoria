@@ -241,11 +241,12 @@ async function hydrateDevices(
   // Contact registry (20260913_parent_contacts.sql) — a pending migration just
   // leaves contacts empty instead of failing the page.
   const parentIds = Array.from(
-    new Set(
-      Array.from(linksByChild.values())
+    new Set([
+      ...devices.filter((d) => d.role === "Parent").map((d) => d.id),
+      ...Array.from(linksByChild.values())
         .flat()
         .map((l) => l.parent_device_id),
-    ),
+    ]),
   );
   const contactByParent = new Map<string, { name: string | null; phone: string | null }>();
   if (parentIds.length > 0) {
@@ -290,11 +291,14 @@ async function hydrateDevices(
     const sub = subByChild.get(device.id);
     const myLinks = linksByChild.get(device.id) ?? [];
     const childIds = childIdsByParent.get(device.id) ?? [];
-    // "One number per family": the first linked parent with a contact row.
+    // For Parent devices, read their own child_devices contact; for Child devices,
+    // pick the first linked parent with a contact row.
     const contact =
-      myLinks
-        .map((l) => contactByParent.get(l.parent_device_id))
-        .find((c) => c && (c.phone || c.name)) ?? null;
+      device.role === "Parent"
+        ? contactByParent.get(device.id) ?? null
+        : myLinks
+            .map((l) => contactByParent.get(l.parent_device_id))
+            .find((c) => c && (c.phone || c.name)) ?? null;
     return {
       device,
       profile: profileByDevice.get(device.id) ?? null,

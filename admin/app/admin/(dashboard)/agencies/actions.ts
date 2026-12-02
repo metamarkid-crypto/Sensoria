@@ -74,6 +74,8 @@ export async function approveApplicationAction(input: {
   message: string;
   agencyId?: string;
   agencyName?: string;
+  contactName?: string | null;
+  contactPhone?: string | null;
   email?: string;
   referralCode?: string;
   tempPassword?: string;
@@ -227,6 +229,8 @@ export async function approveApplicationAction(input: {
       message: `${inserted.name} resmi disetujui! Bagikan kredensial berikut kepada mitra.`,
       agencyId: inserted.id,
       agencyName: inserted.name,
+      contactName: app.contact_name ?? null,
+      contactPhone: app.contact_phone ?? null,
       email,
       referralCode: codeRow?.code ?? "AGT-...",
       tempPassword,
