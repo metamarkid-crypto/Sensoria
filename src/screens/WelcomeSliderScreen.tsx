@@ -1,11 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, Dimensions, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAACStore } from '../store/useAACStore';
 import { useTranslation, type TranslationKey } from '../i18n';
 import { logger } from '../utils/logger';
-
-const { width } = Dimensions.get('window');
 
 interface Slide {
   id: string;
@@ -79,9 +77,11 @@ export default function WelcomeSliderScreen() {
     }
   }).current;
 
+  const { width } = useWindowDimensions();
+
   const renderSlide = ({ item }: { item: typeof SLIDES[0] }) => (
-    <View style={styles.slideContainer}>
-      <Image source={item.image} style={styles.fullImage} resizeMode="cover" accessible={true} accessibilityLabel={t('welcome.illustration', { title: t(item.titleKey) })} />
+    <View style={[styles.slideContainer, { width }]}>
+      <Image source={item.image} style={styles.fullImage} resizeMode="contain" accessible={true} accessibilityLabel={t('welcome.illustration', { title: t(item.titleKey) })} />
     </View>
   );
 
@@ -152,10 +152,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   slideContainer: {
-    width,
     flex: 1,
     padding: 16,
-    paddingBottom: 40, // space for buttons
+    paddingBottom: 64, // space for buttons
   },
   fullImage: {
     flex: 1,

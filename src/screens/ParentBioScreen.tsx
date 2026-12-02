@@ -265,9 +265,15 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     padding: 24,
     justifyContent: 'center',
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
   settingsContent: {
     padding: 20,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
   badgeWrap: {
     alignItems: 'center',

@@ -194,6 +194,7 @@ export default function ChildAACScreen() {
   const [selectedWord, setSelectedWord] = useState<AACWord | null>(null);
   const [showWordOptions, setShowWordOptions] = useState(false);
   const [showEditName, setShowEditName] = useState(false);
+  const [imagePickerTarget, setImagePickerTarget] = useState<'new' | 'edit' | null>(null);
   // Single editable field bound to the ACTIVE app language — resolved with
   // the SAME resolver cards and TTS use, so what you see/edit is what speaks.
   const [editNameLabel, setEditNameLabel] = useState('');
@@ -542,16 +543,65 @@ export default function ChildAACScreen() {
     }
   };
 
-  const handleAddCustomWord = async () => {
-    let result = await ImagePicker.launchCameraAsync({
+  const handleAddCustomWord = () => {
+    setImagePickerTarget('new');
+  };
+
+  const pickCustomImageFromSource = async (source: 'camera' | 'gallery') => {
+    const target = imagePickerTarget;
+    setImagePickerTarget(null);
+    if (!target) return;
+
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Toast.show({
+          type: 'error',
+          text1: t('common.error'),
+          text2: t('aac.permissionCameraDenied'),
+          position: 'top',
+        });
+        return;
+      }
+    } else {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Toast.show({
+          type: 'error',
+          text1: t('common.error'),
+          text2: t('aac.permissionGalleryDenied'),
+          position: 'top',
+        });
+        return;
+      }
+    }
+
+    const pickerOptions: ImagePicker.ImagePickerOptions = {
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
       quality: 0.5,
-    });
+    };
 
-    if (!result.canceled && result.assets[0]) {
-      const imageUri = result.assets[0].uri;
+    const result =
+      source === 'camera'
+        ? await ImagePicker.launchCameraAsync(pickerOptions)
+        : await ImagePicker.launchImageLibraryAsync(pickerOptions);
+
+    if (result.canceled || !result.assets?.[0]) return;
+    const imageUri = result.assets[0].uri;
+
+    if (target === 'edit' && selectedWord) {
+      await updateWord(selectedWord.id, { imageUrl: imageUri });
+      if (selectedWord.isCustom) {
+        void syncCustomWordToCloud({ ...selectedWord, imageUrl: imageUri }, deviceId);
+      }
+      await loadDatabase();
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      return;
+    }
+
+    if (imageUri) {
       setIsProcessingAI(true);
 
       let aiPrefill: { id: string; en: string; zh: string; ms: string; category: string } | null = null;
@@ -750,25 +800,10 @@ export default function ChildAACScreen() {
     });
   };
 
-  const handleChangeImage = async () => {
+  const handleChangeImage = () => {
     if (!selectedWord) return;
     setShowWordOptions(false);
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.5,
-    });
-
-    if (!result.canceled && result.assets[0]) {
-      const nextUri = result.assets[0].uri;
-      await updateWord(selectedWord.id, { imageUrl: nextUri });
-      if (selectedWord.isCustom) {
-        void syncCustomWordToCloud({ ...selectedWord, imageUrl: nextUri }, deviceId);
-      }
-      await loadDatabase();
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
+    setImagePickerTarget('edit');
   };
 
   const handleOpenEditName = () => {
@@ -1177,6 +1212,39 @@ export default function ChildAACScreen() {
         </Pressable>
       </Modal>
 
+      {/* Pilihan Sumber Gambar: Kamera atau Galeri */}
+      <Modal
+        visible={imagePickerTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setImagePickerTarget(null)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setImagePickerTarget(null)}
+        >
+          <View style={styles.optionsModal}>
+            <Text style={styles.optionsTitle}>{t('aac.pickSourceTitle')}</Text>
+            <Text style={[styles.autoTagHint, { marginBottom: 14 }]}>{t('aac.pickSourceSubtitle')}</Text>
+            <TouchableOpacity
+              style={styles.optionBtn}
+              onPress={() => void pickCustomImageFromSource('camera')}
+            >
+              <Text style={styles.optionEmoji}>📷</Text>
+              <Text style={styles.optionText}>{t('aac.pickSourceCamera')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.optionBtn, { borderBottomWidth: 0 }]}
+              onPress={() => void pickCustomImageFromSource('gallery')}
+            >
+              <Text style={styles.optionEmoji}>🖼️</Text>
+              <Text style={styles.optionText}>{t('aac.pickSourceGallery')}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
       {/* Layar Regulasi Sensorik ("Aku Butuh Tenang") */}
       <CalmModeModal
         visible={showCalmMode}
@@ -1351,13 +1419,13 @@ const styles = StyleSheet.create({
   },
   catText: { color: '#FFF', fontSize: 12, fontWeight: 'bold' },
   
-  optionsModal: { backgroundColor: '#FFF', padding: 20, borderRadius: 24, width: '80%', alignSelf: 'center', elevation: 10, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10 },
-  optionsTitle: { fontSize: 20, fontWeight: '900', color: '#11427B', textAlign: 'center', marginBottom: 20 },
+  optionsModal: { backgroundColor: '#FFF', padding: 20, borderRadius: 24, width: '84%', maxWidth: 460, alignSelf: 'center', elevation: 10, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10 },
+  optionsTitle: { fontSize: 20, fontWeight: '900', color: '#11427B', textAlign: 'center', marginBottom: 12 },
   optionBtn: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderColor: '#F1F5F9' },
   optionEmoji: { fontSize: 24, marginRight: 16 },
   optionText: { fontSize: 16, fontWeight: 'bold', color: '#334155' },
 
-  editNameModal: { backgroundColor: '#FFF', padding: 24, borderRadius: 24, width: '85%', alignSelf: 'center' },
+  editNameModal: { backgroundColor: '#FFF', padding: 24, borderRadius: 24, width: '85%', maxWidth: 460, alignSelf: 'center' },
   editLabel: { fontSize: 14, fontWeight: 'bold', color: '#64748B', marginBottom: 8, marginTop: 12 },
   editInput: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, padding: 12, fontSize: 16, color: '#0F172A' },
   editActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 24, gap: 12 },
@@ -1368,8 +1436,8 @@ const styles = StyleSheet.create({
 
   optionTextDanger: { color: '#EF4444' },
 
-  autoTagScroll: { flexGrow: 1, justifyContent: 'center' },
-  autoTagModal: { backgroundColor: '#FFF', padding: 24, borderRadius: 24, width: '88%', alignSelf: 'center' },
+  autoTagScroll: { flexGrow: 1, justifyContent: 'center', paddingVertical: 16 },
+  autoTagModal: { backgroundColor: '#FFF', padding: 24, borderRadius: 24, width: '88%', maxWidth: 480, alignSelf: 'center' },
   autoTagImage: { width: 88, height: 88, borderRadius: 16, alignSelf: 'center', marginBottom: 10, backgroundColor: '#F1F5F9' },
   autoTagHint: { fontSize: 13, color: '#64748B', textAlign: 'center', marginBottom: 4 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4, marginBottom: 8 },

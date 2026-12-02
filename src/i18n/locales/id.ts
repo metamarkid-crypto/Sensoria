@@ -488,4 +488,12 @@ export const id = {
   'home.exportReport': 'Ekspor',
   'home.exportReportTitle': 'Laporan Komunikasi AAC {name}',
   'home.exportReportFailed': 'Gagal membuka menu berbagi laporan.',
+  'aac.pickSourceTitle': 'Pilih Sumber Gambar',
+  'aac.pickSourceSubtitle': 'Ambil foto langsung atau pilih dari galeri perangkat.',
+  'aac.pickSourceCamera': 'Ambil Foto (Kamera)',
+  'aac.pickSourceGallery': 'Pilih dari Galeri',
+  'aac.permissionCameraDenied': 'Izin kamera diperlukan untuk mengambil foto kartu baru.',
+  'aac.permissionGalleryDenied': 'Izin galeri diperlukan untuk memilih gambar.',
+  'referral.appliedTitle': 'Kode Rujukan Mitra Aktif',
+  'referral.appliedDesc': 'Kode {code} otomatis diterapkan untuk langganan Anda.',
 } as const;

@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Animated,
   Easing,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -257,6 +258,10 @@ export default function CalmModeModal({
         ? t('calm.hold')
         : t('calm.exhale');
 
+  const { height: winHeight } = useWindowDimensions();
+  const isCompactHeight = winHeight < 560;
+  const orbScaleFactor = isCompactHeight ? 0.68 : 1;
+
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={handleClose}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -271,7 +276,7 @@ export default function CalmModeModal({
         <View style={styles.bgOrbTop} pointerEvents="none" />
         <View style={styles.bgOrbBottom} pointerEvents="none" />
 
-        <View style={styles.container}>
+        <View style={[styles.container, { maxWidth: 620, width: '100%', alignSelf: 'center' }]}>
           {/* Top utility strip: soft status badge + 1-tap Sound/Silent toggle */}
           <View style={styles.topBar}>
             {parentNotified ? (
@@ -304,13 +309,13 @@ export default function CalmModeModal({
 
           {/* Header copy */}
           <View style={styles.headerSection}>
-            <Text style={styles.title}>{t('calm.title')}</Text>
+            <Text style={[styles.title, isCompactHeight && { fontSize: 22 }]}>{t('calm.title')}</Text>
             <Text style={styles.subtitle}>{t('calm.safeHint')}</Text>
           </View>
 
           {/* Breathing Sanctuary */}
           <View style={styles.breathArea}>
-            <View style={styles.orbStage}>
+            <View style={[styles.orbStage, { transform: [{ scale: orbScaleFactor }], height: 256 * orbScaleFactor }]}>
               <Animated.View
                 style={[
                   styles.outerHalo,

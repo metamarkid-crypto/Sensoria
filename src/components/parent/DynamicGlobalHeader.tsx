@@ -1,13 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Dimensions, Image, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAACStore } from '../../store/useAACStore';
 import { useTranslation } from '../../i18n';
 import { getChildDisplayName } from '../../utils/childProfileHelpers';
-
-const { width } = Dimensions.get('window');
 
 interface HeaderProps {
   routeName: string;
@@ -105,7 +103,7 @@ export default function DynamicGlobalHeader({ routeName }: HeaderProps) {
 
 const styles = StyleSheet.create({
   container: {
-    width: width,
+    width: '100%',
     paddingHorizontal: 24,
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
@@ -120,6 +118,8 @@ const styles = StyleSheet.create({
   profileSection: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    marginRight: 12,
   },
   avatarContainer: {
     width: 50,
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   },
   childInfo: {
     justifyContent: 'center',
-    maxWidth: width - 130,
+    flexShrink: 1,
   },
   childName: {
     fontSize: 20,

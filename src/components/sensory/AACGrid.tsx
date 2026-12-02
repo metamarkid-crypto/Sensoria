@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, FlatList } from 'react-native';
+import { View, Text, StyleSheet, FlatList, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AACWord, useAACStore } from '../../store/useAACStore';
 import AACCard from './AACCard';
@@ -14,15 +14,20 @@ interface AACGridProps {
 
 export default function AACGrid({ words, onWordPress, onWordLongPress, emptyState }: AACGridProps) {
   const { cardSize, cardSpacing } = useAACStore();
+  const { width } = useWindowDimensions();
 
   const getNumColumns = () => {
-    switch (cardSize) {
-      case 'S': return 5;
-      case 'M': return 4;
-      case 'XL': return 2;
-      case 'L':
-      default: return 3;
-    }
+    const base =
+      cardSize === 'S' ? 5 :
+      cardSize === 'M' ? 4 :
+      cardSize === 'XL' ? 2 : 3;
+
+    // Responsive expansion for landscape phones & tablets so cards keep
+    // comfortable touch targets without stretching across wide viewports.
+    if (width >= 1000) return base + 3;
+    if (width >= 740) return base + 2;
+    if (width >= 540) return base + 1;
+    return base;
   };
   
   const columns = getNumColumns();
@@ -36,7 +41,7 @@ export default function AACGrid({ words, onWordPress, onWordLongPress, emptyStat
         numColumns={columns}
         contentContainerStyle={[styles.listContainer, { padding: cardSpacing / 2 }]}
         renderItem={({ item }) => (
-          <View style={{ flex: 1, margin: cardSpacing / 2, maxWidth: `${100 / columns}%` }}>
+          <View style={{ flex: 1 / columns, padding: cardSpacing / 2, maxWidth: `${100 / columns}%` }}>
             <AACCard item={item} onPress={onWordPress} onLongPress={onWordLongPress} />
           </View>
         )}

@@ -116,7 +116,8 @@ export default function PaywallScreen() {
     }
     setStage('requesting');
     try {
-      const session = await createCheckoutSession(targetChildId, language);
+      const referralCode = useAACStore.getState().referralCode;
+      const session = await createCheckoutSession(targetChildId, language, referralCode);
       setWebLoading(true);
       setCheckoutUrl(session.url);
       setStage('waiting');

@@ -493,4 +493,12 @@ export const ms: Record<TranslationKey, string> = {
   'home.exportReport': 'Eksport',
   'home.exportReportTitle': 'Laporan Komunikasi AAC {name}',
   'home.exportReportFailed': 'Gagal membuka menu kongsi laporan.',
+  'aac.pickSourceTitle': 'Pilih Sumber Gambar',
+  'aac.pickSourceSubtitle': 'Ambil foto terus atau pilih daripada galeri peranti.',
+  'aac.pickSourceCamera': 'Ambil Foto (Kamera)',
+  'aac.pickSourceGallery': 'Pilih dari Galeri',
+  'aac.permissionCameraDenied': 'Kebenaran kamera diperlukan untuk mengambil foto.',
+  'aac.permissionGalleryDenied': 'Kebenaran galeri diperlukan untuk memilih gambar.',
+  'referral.appliedTitle': 'Kod Rujukan Rakan Aktif',
+  'referral.appliedDesc': 'Kod {code} diterapkan secara automatik untuk langganan anda.',
 };

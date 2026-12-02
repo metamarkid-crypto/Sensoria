@@ -109,8 +109,13 @@ export const fetchPaywallSettings = async (): Promise<PaywallSettings> => {
 export const createCheckoutSession = async (
   deviceId: string,
   lang: string = 'id',
+  referralCode?: string | null,
 ): Promise<CheckoutSessionResult> => {
-  const { ok, status, body } = await signedPost(CHECKOUT_SESSION_URL, { device_id: deviceId, lang });
+  const cleanRef = typeof referralCode === 'string' ? referralCode.trim().toUpperCase() : '';
+  const payload: Record<string, unknown> = { device_id: deviceId, lang };
+  if (cleanRef) payload.referral_code = cleanRef;
+
+  const { ok, status, body } = await signedPost(CHECKOUT_SESSION_URL, payload);
 
   if (!ok) {
     const errCode = typeof body.error === 'string' ? body.error : null;
@@ -125,7 +130,7 @@ export const createCheckoutSession = async (
   // Token URL — absolute (backend builds it) or relative to the API base.
   const rawUrl = typeof body.url === 'string' ? body.url : null;
   const token = typeof body.token === 'string' ? body.token : null;
-  const url = rawUrl
+  let url = rawUrl
     ? rawUrl.startsWith('http')
       ? rawUrl
       : `${QRIS_API_BASE_URL}${rawUrl}`
@@ -133,6 +138,10 @@ export const createCheckoutSession = async (
       ? `${QRIS_API_BASE_URL}/pay/${token}`
       : null;
   if (!url) throw new Error('CHECKOUT_NO_URL');
+
+  if (cleanRef && !/[?&]code=/.test(url)) {
+    url += (url.includes('?') ? '&' : '?') + `code=${encodeURIComponent(cleanRef)}`;
+  }
 
   return {
     url,

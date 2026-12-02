@@ -424,6 +424,35 @@ check('AboutScreen: contains official Sensoria Facebook, Instagram, TikTok, YouT
   youtube: true,
 });
 
+// ── 9. Affiliate / Agent Referral Deep-Link & Play Referrer Extraction ───────
+const referralMod = loadTsModule('src/services/referral.ts', {
+  'react-native': { NativeModules: {}, Platform: { OS: 'android' } },
+  'expo-linking': {
+    parse: (url) => {
+      const u = new URL(url.replace(/^sensoria:\/\//, 'https://sensoria.local/'));
+      const queryParams = Object.fromEntries(u.searchParams.entries());
+      return { path: u.pathname, queryParams };
+    },
+  },
+  './db/supabase': { supabase: {} },
+});
+check('referral: extracts from sensoria://ref?code=agt-mitra01',
+  referralMod.extractReferralCodeFromInput('sensoria://ref?code=agt-mitra01'),
+  'AGT-MITRA01',
+);
+check('referral: extracts from https://aacsensoria.id/affiliate/?ref=KLINIK_A',
+  referralMod.extractReferralCodeFromInput('https://aacsensoria.id/affiliate/?ref=KLINIK_A'),
+  'KLINIK_A',
+);
+check('referral: extracts from Play Install Referrer string',
+  referralMod.extractReferralCodeFromInput('utm_source=play&ref%3Dagen99'),
+  'AGEN99',
+);
+check('referral: rejects empty or invalid input',
+  referralMod.extractReferralCodeFromInput('https://aacsensoria.id/affiliate/'),
+  null,
+);
+
 console.log(
   failures === 0
     ? `\nALL ${passed} CORE LOGIC & PRE-RELEASE ASSET CHECKS PASS`

@@ -484,4 +484,12 @@ export const zh: Record<TranslationKey, string> = {
   'home.exportReport': '导出',
   'home.exportReportTitle': '{name} 的 AAC 沟通报告',
   'home.exportReportFailed': '无法打开分享菜单。',
+  'aac.pickSourceTitle': '选择图片来源',
+  'aac.pickSourceSubtitle': '立即拍照或从设备相册中选择图片。',
+  'aac.pickSourceCamera': '拍照（相机）',
+  'aac.pickSourceGallery': '从相册选择',
+  'aac.permissionCameraDenied': '需要相机权限才能拍照添加新卡片。',
+  'aac.permissionGalleryDenied': '需要相册权限才能选择图片。',
+  'referral.appliedTitle': '合作伙伴推荐码已激活',
+  'referral.appliedDesc': '推荐码 {code} 已自动应用于您的订阅。',
 };

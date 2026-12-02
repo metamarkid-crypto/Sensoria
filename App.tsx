@@ -3,11 +3,18 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View, Text, TouchableOpacity, StyleSheet, AppState } from 'react-native';
 import * as Sentry from '@sentry/react-native';
+import * as Linking from 'expo-linking';
 import Toast, { BaseToast, ErrorToast } from 'react-native-toast-message';
 import AppNavigator from './src/navigation/AppNavigator';
 import { useAACStore } from './src/store/useAACStore';
 import { subscribeEntitlementRealtime } from './src/services/db/entitlementRealtime';
 import { flushPendingMessages, flushCloudOps } from './src/services/db/supabase';
+import {
+  extractReferralCodeFromInput,
+  readPlayInstallReferrerCode,
+  syncDeviceReferralToCloud,
+} from './src/services/referral';
+import { translate } from './src/i18n';
 import SplashGate from './src/components/SplashGate';
 import SettingsSyncBridge from './src/components/SettingsSyncBridge';
 import MessageAlertBridge from './src/components/MessageAlertBridge';
@@ -204,6 +211,61 @@ function EntitlementLifecycle() {
   return null;
 }
 
+function ReferralBridge() {
+  const deviceId = useAACStore((s) => s.deviceId);
+  const referralCode = useAACStore((s) => s.referralCode);
+  const setReferralCode = useAACStore((s) => s.setReferralCode);
+  const language = useAACStore((s) => s.language);
+  const checkedPlayRef = useRef(false);
+
+  useEffect(() => {
+    const applyCode = (rawUrlOrRef: string | null | undefined) => {
+      const code = extractReferralCodeFromInput(rawUrlOrRef);
+      if (!code) return;
+      const current = useAACStore.getState().referralCode;
+      if (current !== code) {
+        setReferralCode(code);
+        Toast.show({
+          type: 'success',
+          text1: translate(language, 'referral.appliedTitle'),
+          text2: translate(language, 'referral.appliedDesc', { code }),
+          position: 'top',
+        });
+      }
+      const devId = useAACStore.getState().deviceId;
+      if (devId) {
+        void syncDeviceReferralToCloud(devId, code);
+      }
+    };
+
+    // 1. Cold-start deep link (sensoria://ref?code=... or https://aacsensoria.id/affiliate/?ref=...)
+    const initialUrl = Linking.getLinkingURL();
+    if (initialUrl) applyCode(initialUrl);
+
+    // 2. Warm-start deep link listener
+    const sub = Linking.addEventListener('url', ({ url }) => applyCode(url));
+
+    // 3. Play Store Install Referrer (for fresh installs via Play Store affiliate link)
+    if (!checkedPlayRef.current && !useAACStore.getState().referralCode) {
+      checkedPlayRef.current = true;
+      void readPlayInstallReferrerCode().then((code) => {
+        if (code) applyCode(`ref=${code}`);
+      });
+    }
+
+    return () => sub.remove();
+  }, [language, setReferralCode]);
+
+  // Sync captured referralCode to Supabase once deviceId is created during setup
+  useEffect(() => {
+    if (deviceId && referralCode) {
+      void syncDeviceReferralToCloud(deviceId, referralCode);
+    }
+  }, [deviceId, referralCode]);
+
+  return null;
+}
+
 function App() {
   return (
     <SafeAreaProvider>
@@ -215,6 +277,7 @@ function App() {
           the Sentry boundary (an error boundary can't intercept a sibling).
           Toast stays on top (toast must top everything). */}
       <EntitlementLifecycle />
+      <ReferralBridge />
       {/* Settings mirror (parent ⇄ child): app-level so it keeps running while
           the child is inside Settings — the one place these values are edited. */}
       <SettingsSyncBridge />

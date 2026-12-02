@@ -231,6 +231,9 @@ export interface AACState {
   localParentName: string;
   parentBio: { name: string; phone: string } | null;
 
+  // Affiliate / Agent referral code captured from deep link or Play Install Referrer
+  referralCode: string | null;
+
   /**
    * Stealth kill-switch from `app_settings.web_payment_active`. EPHEMERAL by
    * design — NEVER persisted: a cached "live" flag surviving a restart would
@@ -277,6 +280,7 @@ export interface AACState {
   setChildStatus: (status: Partial<AACState['childStatus']>) => void;
   setLocalParentName: (name: string) => void;
   setParentBio: (bio: { name: string; phone: string } | null) => void;
+  setReferralCode: (code: string | null) => void;
   /**
    * Apply a settings patch that came from the PEER device (parent ⇄ child).
    * Whitelisted + validated, writes only values that actually changed, and
@@ -360,6 +364,7 @@ export const useAACStore = create<AACState>()(
       childStatus: { isOnline: false, lastSeen: null, lat: null, lng: null, lastAddress: null },
       localParentName: 'Orang Tua',
       parentBio: null,
+      referralCode: null,
       webPaymentActive: false,
       webPaymentLoaded: false,
       premium: INITIAL_PREMIUM(),
@@ -370,6 +375,7 @@ export const useAACStore = create<AACState>()(
       setChildProfile: (childProfile) => set({ childProfile }),
       setDeviceId: (deviceId) => set({ deviceId }),
       setPairingCode: (pairingCode) => set({ pairingCode }),
+      setReferralCode: (referralCode) => set({ referralCode }),
       addToSentence: (word) => set((state) => ({ currentSentence: [...state.currentSentence, word] })),
       removeFromSentence: (index) => set((state) => ({
         currentSentence: state.currentSentence.filter((_, i) => i !== index)

@@ -125,7 +125,14 @@ function toStatusBody(order) {
 
 async function checkoutSession(req, res, next) {
   try {
-    const { device_id: deviceId, lang, region, currency: rawCurrency } = req.body || {};
+    const {
+      device_id: deviceId,
+      lang,
+      region,
+      currency: rawCurrency,
+      referral_code: rawRefCode,
+      code: rawCode,
+    } = req.body || {};
     const store = req.app.get('store');
 
     if (!deviceId || !UUID_RE.test(String(deviceId))) {
@@ -153,9 +160,17 @@ async function checkoutSession(req, res, next) {
       country: cfCountry,
       currency: rawCurrency,
     });
+    const cleanRef = String(rawRefCode || rawCode || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 40);
+    const url = cleanRef
+      ? `/pay/${token}?code=${encodeURIComponent(cleanRef)}`
+      : `/pay/${token}`;
     return res.status(201).json({
       token,
-      url: `/pay/${token}`,
+      url,
       expires_at: expiresAt,
       currency,
     });

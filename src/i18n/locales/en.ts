@@ -484,4 +484,12 @@ export const en: Record<TranslationKey, string> = {
   'home.exportReport': 'Export',
   'home.exportReportTitle': 'AAC Communication Report — {name}',
   'home.exportReportFailed': 'Could not open the share sheet.',
+  'aac.pickSourceTitle': 'Choose Image Source',
+  'aac.pickSourceSubtitle': 'Take a new photo or pick one from your gallery.',
+  'aac.pickSourceCamera': 'Take Photo (Camera)',
+  'aac.pickSourceGallery': 'Choose from Gallery',
+  'aac.permissionCameraDenied': 'Camera permission is required to take a photo.',
+  'aac.permissionGalleryDenied': 'Photo library permission is required to choose an image.',
+  'referral.appliedTitle': 'Partner Referral Active',
+  'referral.appliedDesc': 'Code {code} is automatically applied to your subscription.',
 };

@@ -3,8 +3,8 @@
     "name": "Sensoria AAC",
     "slug": "SensoriaAAC",
     "scheme": "sensoria",
-    "version": "1.0.17",
-    "orientation": "portrait",
+    "version": "1.0.18",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
@@ -19,7 +19,26 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "id.sensoria.aac",
-      "versionCode": 17,
+      "versionCode": 18,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "aacsensoria.id",
+              "pathPrefix": "/affiliate"
+            },
+            {
+              "scheme": "https",
+              "host": "aacsensoria.id",
+              "pathPrefix": "/r"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "permissions": [
         "android.permission.POST_NOTIFICATIONS"
       ]
@@ -69,7 +88,8 @@
           "organization": "sensoria-org",
           "project": "sensoria-aac"
         }
-      ]
+      ],
+      "./plugins/withPlayInstallReferrer.js"
     ],
     "newArchEnabled": false,
     "extra": {

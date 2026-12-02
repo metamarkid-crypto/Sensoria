@@ -126,6 +126,7 @@ async function resolveDeviceIds(db: ServiceClient, q: string): Promise<string[]>
   }
   const matchedParents = new Set<string>();
   for (const c of (contacts.data ?? []) as Array<{ parent_device_id: string }>) {
+    ids.add(c.parent_device_id);
     matchedParents.add(c.parent_device_id);
   }
   for (const l of (links.data ?? []) as Array<{

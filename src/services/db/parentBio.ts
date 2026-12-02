@@ -15,9 +15,15 @@ export const normalizeParentPhone = (raw: string | null | undefined): string => 
 };
 
 /**
- * Upsert parent contact info into `public.child_devices` so Admin Backend
- * Lookup & Dossier can identify and reach the parent. Offline-first: queues
- * into SQLite outbox if the network/cloud write fails.
+ * Upsert parent contact info into `public.child_devices` via the
+ * `upsert_parent_bio` SECURITY DEFINER RPC (20261203_parent_bio_rpc.sql).
+ *
+ * Why RPC instead of `.from('child_devices').upsert(...)`:
+ * `20260916_enable_core_rls.sql` revoked all `anon` privileges on `child_devices`
+ * so mobile clients cannot read other families' phone numbers. The RPC updates
+ * ONLY the caller's `parent_device_id` row (and auto-ensures the parent `devices`
+ * row exists so FK never fails). Offline-first: queues into SQLite outbox if
+ * the network/cloud write fails.
  */
 export const saveParentBio = async (
   deviceId: string | null | undefined,
@@ -36,19 +42,11 @@ export const saveParentBio = async (
   };
 
   try {
-    // Ensure the parent device row exists in `public.devices` first so the
-    // foreign key `child_devices.parent_device_id -> devices(id)` never fails
-    // when ParentBioScreen runs immediately after RoleSelection.
-    await supabase
-      .from('devices')
-      .upsert(
-        { id: deviceId, role: 'Parent', last_seen: new Date().toISOString() },
-        { onConflict: 'id', ignoreDuplicates: true },
-      );
-
-    const { error } = await supabase
-      .from('child_devices')
-      .upsert(payload, { onConflict: 'parent_device_id' });
+    const { error } = await supabase.rpc('upsert_parent_bio', {
+      p_device_id: deviceId,
+      p_name: cleanName,
+      p_phone: cleanPhone || null,
+    });
     if (error) {
       await queueCloudOp('child_devices.upsert', payload);
       return { synced: false };
@@ -61,24 +59,22 @@ export const saveParentBio = async (
 };
 
 /**
- * Fetch existing parent contact from `public.child_devices` (used to hydrate
- * existing installs that already have a record in Supabase).
+ * Fetch existing parent contact for this device via `get_parent_bio` RPC.
  */
 export const fetchParentBio = async (
   deviceId: string | null | undefined,
 ): Promise<ParentBio | null> => {
   if (!deviceId) return null;
   try {
-    const { data, error } = await supabase
-      .from('child_devices')
-      .select('parent_name, parent_phone')
-      .eq('parent_device_id', deviceId)
-      .maybeSingle();
+    const { data, error } = await supabase.rpc('get_parent_bio', {
+      p_device_id: deviceId,
+    });
 
-    if (error || !data?.parent_name?.trim()) return null;
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row?.parent_name?.trim()) return null;
     return {
-      name: data.parent_name.trim(),
-      phone: data.parent_phone?.trim() ?? '',
+      name: String(row.parent_name).trim(),
+      phone: row.parent_phone ? String(row.parent_phone).trim() : '',
     };
   } catch {
     return null;
