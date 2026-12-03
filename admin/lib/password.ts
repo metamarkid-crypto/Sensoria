@@ -29,12 +29,11 @@ const SALT_BYTES = 16;
 const MAX_MEM = 64 * 1024 * 1024;
 
 /** Policy mirror of `PASSWORD_POLICY_HINT` — enforced server-side on every set. */
-export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MIN_LENGTH = 8;
 /** Upper bound: scrypt cost scales with input; a 1 MB "password" is a DoS. */
 export const PASSWORD_MAX_LENGTH = 200;
 
-export const PASSWORD_POLICY_HINT =
-  "Minimal 12 karakter, dan harus memakai huruf besar, huruf kecil, angka, serta simbol.";
+export const PASSWORD_POLICY_HINT = "Minimal 8 karakter.";
 
 export type PasswordProblem =
   | "too_short"
@@ -124,13 +123,6 @@ export async function verifyPassword(
 export function passwordProblem(password: string): PasswordProblem | null {
   if (password.length < PASSWORD_MIN_LENGTH) return "too_short";
   if (password.length > PASSWORD_MAX_LENGTH) return "too_long";
-
-  const hasLower = /[a-z]/.test(password);
-  const hasUpper = /[A-Z]/.test(password);
-  const hasDigit = /[0-9]/.test(password);
-  const hasSymbol = /[^A-Za-z0-9]/.test(password);
-  if (!hasLower || !hasUpper || !hasDigit || !hasSymbol) return "classes";
-
   return null;
 }
 

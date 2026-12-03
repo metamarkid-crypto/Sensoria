@@ -60,10 +60,10 @@ export function AddMemberModalButton({ agencyId }: { agencyId: string }) {
               name="password"
               type="password"
               required
-              minLength={12}
+              minLength={8}
               autoComplete="new-password"
               className="glass-input"
-              placeholder="min. 12 chars, Aa1 symbol"
+              placeholder="Minimal 8 karakter"
             />
           </label>
 

@@ -34,7 +34,9 @@ test("slicePage clamps out-of-range page and slices deterministically", () => {
 import { hashPassword, verifyPassword, passwordProblem } from "../lib/password.ts";
 
 test("password policy and scrypt hash/verify roundtrip", async () => {
-  assert.ok(passwordProblem("short"));
+  assert.equal(passwordProblem("1234567"), "too_short");
+  assert.equal(passwordProblem("12345678"), null);
+  assert.equal(passwordProblem("abcdefgh"), null);
   assert.equal(passwordProblem("Sensoria2026!Strong"), null);
 
   const hash = await hashPassword("Sensoria2026!Strong");

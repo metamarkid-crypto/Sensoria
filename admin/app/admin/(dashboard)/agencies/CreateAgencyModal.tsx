@@ -69,10 +69,10 @@ export default function CreateAgencyModal() {
                 name="password"
                 type="password"
                 required
-                minLength={12}
+                minLength={8}
                 autoComplete="new-password"
                 className="glass-input"
-                placeholder="min. 12 karakter, Aa1 simbol"
+                placeholder="Minimal 8 karakter"
               />
             </label>
             <label>

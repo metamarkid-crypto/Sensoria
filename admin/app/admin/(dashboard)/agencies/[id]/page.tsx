@@ -75,7 +75,7 @@ const NOTICE: Record<string, { ok: boolean; text: string }> = {
   invite: { ok: false, text: "Could not link that login — check the email is not used by another agency." },
   password: {
     ok: false,
-    text: "Password too weak — minimum 12 characters with upper case, lower case, a digit and a symbol.",
+    text: "Password terlalu pendek — minimal 8 karakter.",
   },
   device: { ok: false, text: "That is not a valid device id." },
   block: { ok: false, text: "Could not change the blocklist." },

@@ -14,8 +14,7 @@ export const dynamic = "force-dynamic";
 const ERRORS: Record<string, string> = {
   missing: "Isi password lama dan password baru.",
   wrong: "Password lama salah.",
-  policy:
-    "Password baru terlalu lemah — minimal 12 karakter dengan huruf besar, huruf kecil, angka, dan simbol.",
+  policy: "Password baru terlalu pendek — minimal 8 karakter.",
   mismatch: "Konfirmasi password tidak sama.",
   unchanged: "Password baru harus berbeda dari password lama.",
   rate_limited: "Terlalu banyak percobaan salah — tunggu 15 menit lalu coba lagi.",
@@ -262,9 +261,9 @@ export default async function PartnerAccountPage({
                   name="next"
                   type="password"
                   required
-                  minLength={12}
+                  minLength={8}
                   autoComplete="new-password"
-                  placeholder="min. 12 karakter, Aa1 + simbol"
+                  placeholder="Minimal 8 karakter"
                   className="glass-input"
                 />
               </label>
@@ -276,7 +275,7 @@ export default async function PartnerAccountPage({
                   name="confirm"
                   type="password"
                   required
-                  minLength={12}
+                  minLength={8}
                   autoComplete="new-password"
                   className="glass-input"
                 />

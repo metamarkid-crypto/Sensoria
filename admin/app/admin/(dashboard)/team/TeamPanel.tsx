@@ -492,11 +492,11 @@ export default function TeamPanel({
             <input
               type="password"
               required
-              minLength={12}
+              minLength={8}
               autoComplete="new-password"
               value={tempPassword}
               onChange={(e) => setTempPassword(e.target.value)}
-              placeholder="min. 12 karakter, Aa1 simbol"
+              placeholder="Minimal 8 karakter"
               className="glass-input"
             />
           </label>

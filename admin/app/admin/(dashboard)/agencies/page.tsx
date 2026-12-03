@@ -29,7 +29,7 @@ const NOTICE: Record<string, { ok: boolean; text: string }> = {
   owner: { ok: false, text: "Role akun Anda belum memiliki izin mengubah kontrak / payout agency." },
   password: {
     ok: false,
-    text: "Password too weak — minimum 12 characters with upper case, lower case, a digit and a symbol.",
+    text: "Password terlalu pendek — minimal 8 karakter.",
   },
   id: { ok: false, text: "Unknown agency." },
   missing: { ok: false, text: "That agency no longer exists." },

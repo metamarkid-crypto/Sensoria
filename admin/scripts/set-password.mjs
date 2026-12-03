@@ -36,7 +36,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64, saltBytes: 16, maxmem: 64 * 1024 * 1024 };
-const MIN_LENGTH = 12;
+const MIN_LENGTH = 8;
 const MAX_LENGTH = 200;
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -69,7 +69,7 @@ function usage(message) {
       "  node scripts/set-password.mjs admin   <email> <password> [--role owner|support] [--temp]",
       "  node scripts/set-password.mjs partner <email> <password> [--agency <uuid>] [--role owner|staff] [--temp]",
       "",
-      "Password policy: >= " + MIN_LENGTH + " chars with upper, lower, digit and symbol.",
+      "Password policy: >= " + MIN_LENGTH + " chars.",
     ].join("\n"),
   );
   process.exit(1);
@@ -106,10 +106,6 @@ if (!url || !serviceKey) {
 function passwordProblem(value) {
   if (value.length < MIN_LENGTH) return `too short (min ${MIN_LENGTH} chars)`;
   if (value.length > MAX_LENGTH) return `too long (max ${MAX_LENGTH} chars)`;
-  if (!/[a-z]/.test(value)) return "needs a lower-case letter";
-  if (!/[A-Z]/.test(value)) return "needs an upper-case letter";
-  if (!/[0-9]/.test(value)) return "needs a digit";
-  if (!/[^A-Za-z0-9]/.test(value)) return "needs a symbol";
   return null;
 }
 
