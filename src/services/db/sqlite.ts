@@ -181,10 +181,14 @@ export const initDB = async () => {
     const lastSeedCheck = lastSeedId
       ? await dbo.getAllAsync<{ id: string }>("SELECT id FROM aac_words WHERE id = ? AND isCustom = 0 LIMIT 1", [lastSeedId])
       : [];
+    const needsCategorySync = await dbo.getAllAsync<{ id: string }>(
+      "SELECT id FROM aac_words WHERE id = '23' AND categoryId = 'noun' AND isCustom = 0 LIMIT 1"
+    );
 
     if (
       (defaultWordsCount && defaultWordsCount[0].count < seedData.length) ||
-      (lastSeedId && lastSeedCheck.length === 0)
+      (lastSeedId && lastSeedCheck.length === 0) ||
+      needsCategorySync.length > 0
     ) {
       await syncDefaultWords(seedData);
     }

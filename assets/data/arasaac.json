@@ -123,7 +123,7 @@
     "word_zh": "厕所",
     "word_ms": "Tandas",
     "imageUrl": "https://static.arasaac.org/pictograms/5921/5921_300.png",
-    "categoryId": "noun"
+    "categoryId": "place"
   },
   {
     "id": "15",
@@ -204,7 +204,7 @@
     "word_zh": "妈妈",
     "word_ms": "Ibu",
     "imageUrl": "https://static.arasaac.org/pictograms/2458/2458_300.png",
-    "categoryId": "noun"
+    "categoryId": "pronoun"
   },
   {
     "id": "24",
@@ -213,7 +213,7 @@
     "word_zh": "爸爸",
     "word_ms": "Ayah",
     "imageUrl": "https://static.arasaac.org/pictograms/31146/31146_300.png",
-    "categoryId": "noun"
+    "categoryId": "pronoun"
   },
   {
     "id": "25",
@@ -222,7 +222,7 @@
     "word_zh": "家人",
     "word_ms": "Keluarga",
     "imageUrl": "https://static.arasaac.org/pictograms/38351/38351_300.png",
-    "categoryId": "noun"
+    "categoryId": "pronoun"
   },
   {
     "id": "26",
@@ -231,7 +231,7 @@
     "word_zh": "家",
     "word_ms": "Rumah",
     "imageUrl": "https://static.arasaac.org/pictograms/6964/6964_300.png",
-    "categoryId": "noun"
+    "categoryId": "place"
   },
   {
     "id": "27",
@@ -240,7 +240,7 @@
     "word_zh": "学校",
     "word_ms": "Sekolah",
     "imageUrl": "https://static.arasaac.org/pictograms/32446/32446_300.png",
-    "categoryId": "noun"
+    "categoryId": "place"
   },
   {
     "id": "28",
@@ -258,7 +258,7 @@
     "word_zh": "水",
     "word_ms": "Air",
     "imageUrl": "https://static.arasaac.org/pictograms/32464/32464_300.png",
-    "categoryId": "noun"
+    "categoryId": "food"
   },
   {
     "id": "30",
@@ -267,7 +267,7 @@
     "word_zh": "食物",
     "word_ms": "Makanan",
     "imageUrl": "https://static.arasaac.org/pictograms/4610/4610_300.png",
-    "categoryId": "noun"
+    "categoryId": "food"
   },
   {
     "id": "31",
