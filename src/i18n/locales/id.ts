@@ -193,7 +193,7 @@ export const id = {
   'paywall.expiredStackText': 'Masa langganan Anda telah berakhir. Paket baru akan aktif segera setelah pembayaran terverifikasi.',
   'paywall.extend': 'Perpanjang Langganan',
   'paywall.upgrade': 'Upgrade ke Premium',
-  'paywall.toastCheckoutFailed': 'Checkout Gagal',
+  'paywall.toastCheckoutFailed': 'Pembayaran Belum Bisa Dibuka',
   'paywall.toastTryAgain': 'Silakan coba lagi.',
   'paywall.toastPaid': 'Pembayaran Berhasil 🎉',
   'paywall.toastPaidDesc': 'Premium Anda sekarang aktif.',
@@ -201,16 +201,16 @@ export const id = {
   'paywall.toastNotVerifiedDesc': 'Jika pembayaran sudah selesai, tunggu sebentar lalu periksa lagi.',
   'paywall.toastAccountNotReady': 'Akun belum selesai disiapkan.',
 
-  // ── Paywall: browser checkout (multi-provider) ────────────────────────────
+  // ── Paywall: in-app checkout ──────────────────────────────────────────────
   'paywall.preparing': 'Menyiapkan halaman pembayaran…',
-  'paywall.browserCta': 'Langganan lewat Browser',
-  'paywall.browserSubtitle': 'Pilih paket & bayar (QRIS, DuitNow, FPX) di halaman browser yang terbuka.',
+  'paywall.browserCta': 'Pilih Paket & Berlangganan',
+  'paywall.browserSubtitle': 'Pilih paket langganan dan selesaikan pembayaran QRIS dengan mudah di sini.',
   'paywall.browserWaiting': 'Menunggu Pembayaran…',
-  'paywall.browserWaitingDesc': 'Selesaikan pembayaran di browser yang terbuka. Status premium akan diperbarui otomatis setelah pembayaran berhasil.',
+  'paywall.browserWaitingDesc': 'Selesaikan pembayaran pada halaman yang tampil. Status Premium akan aktif otomatis setelah pembayaran diterima.',
   'paywall.browserCheckStatus': 'Saya Sudah Bayar — Periksa Status',
   'paywall.browserReopen': 'Buka Lagi Halaman Pembayaran',
-  'paywall.toastBrowserFailedTitle': 'Browser Tidak Tersedia',
-  'paywall.toastBrowserFailed': 'Tidak dapat membuka halaman pembayaran. Pastikan ada aplikasi browser di perangkat.',
+  'paywall.toastBrowserFailedTitle': 'Halaman Pembayaran Tidak Tersedia',
+  'paywall.toastBrowserFailed': 'Tidak dapat memuat halaman pembayaran. Pastikan perangkat terhubung ke internet.',
   'paywall.toastExpiredDesc': 'Sesi pembayaran telah berakhir. Silakan buat transaksi baru.',
 
   // ── Parent Strict Lock ────────────────────────────────────────────────────
@@ -338,8 +338,8 @@ export const id = {
   'location.saveZone': 'Simpan Area',
   'location.fillAllFields': 'Harap isi semua kolom.',
   'location.childProfileMissing': 'Profil anak tidak ditemukan.',
-  'location.saveFailedDesc': 'Tidak dapat menyimpan Area Aman ke server.',
-  'location.deleteFailedDesc': 'Tidak dapat menghapus Area Aman dari server.',
+  'location.saveFailedDesc': 'Area Aman belum dapat disimpan. Periksa koneksi internet Anda.',
+  'location.deleteFailedDesc': 'Area Aman belum dapat dihapus. Periksa koneksi internet Anda.',
 
   // ── Child AAC extras ──────────────────────────────────────────────────
   'aac.aiAnalyzing': 'AI Sedang Menganalisis Gambar...',
@@ -381,7 +381,7 @@ export const id = {
   'messages.delete': 'Hapus',
   'messages.familyFallback': 'Keluarga',
   'messages.parentRoleFallback': 'Orang Tua',
-  'messages.pendingSync': 'Menunggu sinkron',
+  'messages.pendingSync': 'Menunggu terkirim',
 
   // ── Onboarding ───────────────────────────────────────────────────────
   'onboarding.title': 'Kenalan Dulu Yuk! 🎈',

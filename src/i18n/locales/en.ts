@@ -197,16 +197,16 @@ export const en: Record<TranslationKey, string> = {
   'paywall.toastNotVerifiedDesc': 'If the payment is complete, wait a moment and check again.',
   'paywall.toastAccountNotReady': 'Account setup is not complete yet.',
 
-  // ── Paywall: browser checkout (multi-provider) ────────────────────────────
+  // ── Paywall: in-app checkout ──────────────────────────────────────────────
   'paywall.preparing': 'Preparing the payment page…',
-  'paywall.browserCta': 'Subscribe via Browser',
-  'paywall.browserSubtitle': 'Choose a plan & pay (QRIS, DuitNow, FPX) in the browser window that opens.',
+  'paywall.browserCta': 'Choose Plan & Subscribe',
+  'paywall.browserSubtitle': 'Select your subscription plan and complete payment easily right here.',
   'paywall.browserWaiting': 'Waiting for Payment…',
-  'paywall.browserWaitingDesc': 'Complete the payment in the opened browser. Premium unlocks automatically once it settles.',
+  'paywall.browserWaitingDesc': 'Complete your payment on the screen. Premium unlocks automatically once payment is confirmed.',
   'paywall.browserCheckStatus': "I've Paid — Check Status",
   'paywall.browserReopen': 'Reopen Payment Page',
-  'paywall.toastBrowserFailedTitle': 'Browser Unavailable',
-  'paywall.toastBrowserFailed': 'Could not open the payment page. Make sure a browser is installed.',
+  'paywall.toastBrowserFailedTitle': 'Payment Page Unavailable',
+  'paywall.toastBrowserFailed': 'Could not load the payment page. Please check your internet connection.',
   'paywall.toastExpiredDesc': 'Payment session expired. Please start a new transaction.',
 
   // ── Parent Strict Lock ────────────────────────────────────────────────────

@@ -18,6 +18,9 @@ export interface TxListRow {
   created_at: string;
   /** Sum of refund rows for this transaction (0 when never refunded). */
   refundedTotal: number;
+  childName: string | null;
+  parentName: string | null;
+  parentPhone: string | null;
 }
 
 export interface TxStats {
@@ -128,6 +131,8 @@ interface ResolvedFilter {
   q: string;
   /** `plans.id` values whose name matched `q` (joined in the OR-set by id). */
   planIds: string[];
+  /** `child_device_id` values whose child or parent name/phone matched `q`. */
+  deviceIds: string[];
   from?: string;
 }
 
@@ -144,17 +149,50 @@ async function resolveFilter(
   const q = sanitizePostgrestSearch(opts.q ?? "");
 
   let planIds: string[] = [];
+  const deviceSet = new Set<string>();
   if (q) {
-    const { data: plans } = await db
-      .from("plans")
-      .select("id")
-      .ilike("name", `%${q}%`)
-      .limit(25);
-    planIds = ((plans ?? []) as Array<{ id: string }>).map((p) => p.id);
+    const [plansRes, profilesRes, contactsRes] = await Promise.all([
+      db.from("plans").select("id").ilike("name", `%${q}%`).limit(25),
+      db
+        .from("child_profiles")
+        .select("device_id")
+        .or(`nickname.ilike.%${q}%,full_name.ilike.%${q}%`)
+        .limit(50),
+      db
+        .from("child_devices")
+        .select("parent_device_id")
+        .or(`parent_name.ilike.%${q}%,parent_phone.ilike.%${q}%`)
+        .limit(50),
+    ]);
+    planIds = ((plansRes.data ?? []) as Array<{ id: string }>).map((p) => p.id);
+    for (const p of (profilesRes.data ?? []) as Array<{ device_id: string }>) {
+      deviceSet.add(p.device_id);
+    }
+    const matchedParents = ((contactsRes.data ?? []) as Array<{ parent_device_id: string }>).map(
+      (c) => c.parent_device_id,
+    );
+    if (matchedParents.length > 0) {
+      const { data: links } = await db
+        .from("family_links")
+        .select("child_device_id")
+        .in("parent_device_id", matchedParents);
+      for (const l of (links ?? []) as Array<{ child_device_id: string }>) {
+        deviceSet.add(l.child_device_id);
+      }
+    }
   }
 
   const from = DATE_RE.test(opts.from ?? "") ? opts.from : undefined;
-  return { status, q, planIds, from };
+  return { status, q, planIds, deviceIds: Array.from(deviceSet), from };
+}
+
+function applySearchFilter(f: ResolvedFilter): string | null {
+  if (!f.q) return null;
+  const ors = [`transaction_ref.ilike.%${f.q}%`];
+  if (UUID_RE.test(f.q)) ors.push(`child_device_id.eq.${f.q}`);
+  if (f.planIds.length > 0) ors.push(`plan_id.in.(${f.planIds.join(",")})`);
+  if (f.deviceIds.length > 0) ors.push(`child_device_id.in.(${f.deviceIds.join(",")})`);
+  return ors.join(",");
 }
 
 /** Filtered, newest-first query — shared by the table page and the CSV export. */
@@ -166,12 +204,8 @@ function txQuery<T extends string>(
   let query = db.from("transactions").select(columns, { count: "exact" });
   if (f.status) query = query.eq("status", f.status);
   if (f.from) query = query.gte("created_at", `${f.from}T00:00:00+07:00`);
-  if (f.q) {
-    const ors = [`transaction_ref.ilike.%${f.q}%`];
-    if (UUID_RE.test(f.q)) ors.push(`child_device_id.eq.${f.q}`);
-    if (f.planIds.length > 0) ors.push(`plan_id.in.(${f.planIds.join(",")})`);
-    query = query.or(ors.join(","));
-  }
+  const orExpr = applySearchFilter(f);
+  if (orExpr) query = query.or(orExpr);
   return query.order("created_at", { ascending: false });
 }
 
@@ -184,12 +218,8 @@ async function countTransactions(
   let query = db.from("transactions").select("id", { count: "exact", head: true });
   if (f.status) query = query.eq("status", f.status);
   if (f.from) query = query.gte("created_at", `${f.from}T00:00:00+07:00`);
-  if (f.q) {
-    const ors = [`transaction_ref.ilike.%${f.q}%`];
-    if (UUID_RE.test(f.q)) ors.push(`child_device_id.eq.${f.q}`);
-    if (f.planIds.length > 0) ors.push(`plan_id.in.(${f.planIds.join(",")})`);
-    query = query.or(ors.join(","));
-  }
+  const orExpr = applySearchFilter(f);
+  if (orExpr) query = query.or(orExpr);
   const { count, error } = await query;
   if (error) throw error;
   return count ?? 0;
@@ -262,21 +292,68 @@ export async function getTransactionsPage(opts: TxQuery = {}): Promise<TxPage> {
     }
   }
 
-  const rows: TxListRow[] = raw.map((r) => ({
-    id: r.id as string,
-    transaction_ref: r.transaction_ref as string,
-    child_device_id: r.child_device_id as string,
-    plan_name: ((r.plans as { name?: string } | null) ?? null)?.name ?? null,
-    amount: Number(r.amount),
-    currency: r.currency as string,
-    status: r.status as TransactionRow["status"],
-    payment_gateway: r.payment_gateway as string,
-    raw_payload: (r.raw_payload as Record<string, unknown> | null) ?? null,
-    paid_at: (r.paid_at as string | null) ?? null,
-    refunded_at: (r.refunded_at as string | null) ?? null,
-    created_at: r.created_at as string,
-    refundedTotal: refundedByRef.get(r.transaction_ref as string) ?? 0,
-  }));
+  // Hydrate Child & Parent names for the current page in 2-3 small batched queries.
+  const childIds = Array.from(new Set(raw.map((r) => r.child_device_id as string).filter(Boolean)));
+  const childNameById = new Map<string, string>();
+  const parentContactByChild = new Map<string, { name: string | null; phone: string | null }>();
+  if (childIds.length > 0) {
+    const [profilesRes, linksRes] = await Promise.all([
+      db.from("child_profiles").select("device_id, nickname, full_name").in("device_id", childIds),
+      db.from("family_links").select("child_device_id, parent_device_id").in("child_device_id", childIds),
+    ]);
+    for (const p of (profilesRes.data ?? []) as Array<{
+      device_id: string;
+      nickname: string | null;
+      full_name: string | null;
+    }>) {
+      const n = p.nickname || p.full_name;
+      if (n) childNameById.set(p.device_id, n);
+    }
+    const links = (linksRes.data ?? []) as Array<{ child_device_id: string; parent_device_id: string }>;
+    const parentIds = Array.from(new Set(links.map((l) => l.parent_device_id)));
+    if (parentIds.length > 0) {
+      const { data: contacts } = await db
+        .from("child_devices")
+        .select("parent_device_id, parent_name, parent_phone")
+        .in("parent_device_id", parentIds);
+      const byParent = new Map(
+        ((contacts ?? []) as Array<{
+          parent_device_id: string;
+          parent_name: string | null;
+          parent_phone: string | null;
+        }>).map((c) => [c.parent_device_id, { name: c.parent_name, phone: c.parent_phone }]),
+      );
+      for (const l of links) {
+        const c = byParent.get(l.parent_device_id);
+        if (c && (c.name || c.phone) && !parentContactByChild.has(l.child_device_id)) {
+          parentContactByChild.set(l.child_device_id, c);
+        }
+      }
+    }
+  }
+
+  const rows: TxListRow[] = raw.map((r) => {
+    const cid = r.child_device_id as string;
+    const pContact = parentContactByChild.get(cid);
+    return {
+      id: r.id as string,
+      transaction_ref: r.transaction_ref as string,
+      child_device_id: cid,
+      plan_name: ((r.plans as { name?: string } | null) ?? null)?.name ?? null,
+      amount: Number(r.amount),
+      currency: r.currency as string,
+      status: r.status as TransactionRow["status"],
+      payment_gateway: r.payment_gateway as string,
+      raw_payload: (r.raw_payload as Record<string, unknown> | null) ?? null,
+      paid_at: (r.paid_at as string | null) ?? null,
+      refunded_at: (r.refunded_at as string | null) ?? null,
+      created_at: r.created_at as string,
+      refundedTotal: refundedByRef.get(r.transaction_ref as string) ?? 0,
+      childName: childNameById.get(cid) ?? null,
+      parentName: pContact?.name ?? null,
+      parentPhone: pContact?.phone ?? null,
+    };
+  });
 
   const stats = await loadStats(db);
 

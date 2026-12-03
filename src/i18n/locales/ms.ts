@@ -198,7 +198,7 @@ export const ms: Record<TranslationKey, string> = {
   'paywall.expiredStackText': 'Tempoh langganan anda telah tamat. Pakej baharu akan aktif sebaik sahaja pembayaran disahkan.',
   'paywall.extend': 'Lanjutkan Langganan',
   'paywall.upgrade': 'Naik Taraf ke Premium',
-  'paywall.toastCheckoutFailed': 'Checkout Gagal',
+  'paywall.toastCheckoutFailed': 'Pembayaran Gagal Dimulakan',
   'paywall.toastTryAgain': 'Sila cuba lagi.',
   'paywall.toastPaid': 'Pembayaran Berjaya 🎉',
   'paywall.toastPaidDesc': 'Premium anda kini aktif.',
@@ -206,16 +206,16 @@ export const ms: Record<TranslationKey, string> = {
   'paywall.toastNotVerifiedDesc': 'Jika pembayaran sudah selesai, tunggu sebentar kemudian semak lagi.',
   'paywall.toastAccountNotReady': 'Akaun belum selesai disediakan.',
 
-  // ── Paywall: checkout pelayar (multi-provider) ────────────────────────────
+  // ── Paywall: checkout dalam aplikasi ──────────────────────────────────────
   'paywall.preparing': 'Menyediakan halaman pembayaran…',
-  'paywall.browserCta': 'Langgan melalui Pelayar',
-  'paywall.browserSubtitle': 'Pilih pakej & bayar (QRIS, DuitNow, FPX) di halaman pelayar yang dibuka.',
+  'paywall.browserCta': 'Pilih Pakej & Langgan',
+  'paywall.browserSubtitle': 'Pilih pakej langganan dan selesaikan pembayaran dengan mudah di sini.',
   'paywall.browserWaiting': 'Menunggu Pembayaran…',
-  'paywall.browserWaitingDesc': 'Selesaikan pembayaran di pelayar yang dibuka. Premium akan aktif secara automatik selepas pembayaran berjaya.',
+  'paywall.browserWaitingDesc': 'Selesaikan pembayaran pada skrin yang dipaparkan. Premium akan aktif secara automatik selepas pembayaran disahkan.',
   'paywall.browserCheckStatus': 'Saya Sudah Bayar — Semak Status',
   'paywall.browserReopen': 'Buka Semula Halaman Pembayaran',
-  'paywall.toastBrowserFailedTitle': 'Pelayar Tidak Tersedia',
-  'paywall.toastBrowserFailed': 'Halaman pembayaran tidak dapat dibuka. Pastikan pelayar dipasang pada peranti.',
+  'paywall.toastBrowserFailedTitle': 'Halaman Pembayaran Tidak Tersedia',
+  'paywall.toastBrowserFailed': 'Halaman pembayaran tidak dapat dimuatkan. Sila semak sambungan internet anda.',
   'paywall.toastExpiredDesc': 'Sesi pembayaran telah tamat. Sila mulakan transaksi baharu.',
 
   // ── Parent Strict Lock ────────────────────────────────────────────────────

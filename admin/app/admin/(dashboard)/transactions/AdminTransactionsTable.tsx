@@ -141,7 +141,7 @@ export default function AdminTransactionsTable({
               <input
                 name="q"
                 defaultValue={search}
-                placeholder="Search ref / device / plan"
+                placeholder="Cari ref / nama anak / ortu / paket"
                 className="glass-input w-64 pl-9"
               />
             </div>
@@ -183,12 +183,12 @@ export default function AdminTransactionsTable({
               <thead>
                 <tr>
                   <th className="table-head">Ref</th>
-                  <th className="table-head">Device</th>
-                  <th className="table-head">Plan</th>
-                  <th className="table-head">Amount</th>
+                  <th className="table-head">Keluarga / Perangkat</th>
+                  <th className="table-head">Paket</th>
+                  <th className="table-head">Nominal</th>
                   <th className="table-head">Status</th>
-                  <th className="table-head">Created</th>
-                  <th className="table-head">Actions</th>
+                  <th className="table-head">Dibuat</th>
+                  <th className="table-head">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--line-on-white)]">
@@ -202,9 +202,24 @@ export default function AdminTransactionsTable({
                       >
                         {r.transaction_ref}
                       </button>
+                      <p className="mt-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-ink-3">
+                        {r.payment_gateway}
+                      </p>
                     </td>
-                    <td className="table-cell font-mono text-xs text-ink-2">
-                      {r.child_device_id.slice(0, 8)}…
+                    <td className="table-cell">
+                      <p className="text-xs font-bold text-ink">
+                        {r.childName ?? "Perangkat Anak"}
+                      </p>
+                      {r.parentName || r.parentPhone ? (
+                        <p className="mt-0.5 text-[11px] font-medium text-ink-2">
+                          {[r.parentName ? `Ortu: ${r.parentName}` : null, r.parentPhone]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      ) : null}
+                      <p className="mt-0.5 font-mono text-[10.5px] text-ink-3">
+                        {r.child_device_id.slice(0, 8)}…
+                      </p>
                     </td>
                     <td className="table-cell font-medium text-ink">{r.plan_name ?? "—"}</td>
                     <td className="table-cell font-bold text-ink tabular-nums">

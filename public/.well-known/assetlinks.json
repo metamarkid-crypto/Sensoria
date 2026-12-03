@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "id.sensoria.aac",
+      "sha256_cert_fingerprints": [
+        "C2:DC:72:A7:6C:52:68:9D:9F:2C:59:55:CF:FC:0B:14:CD:97:36:4D:BE:03:E3:91:2E:F8:4C:9C:07:AE:02:01"
+      ]
+    }
+  }
+]
