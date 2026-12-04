@@ -129,18 +129,22 @@ jobs:
             mv build/ios-out/*.ipa build/ios-out/Sensoria-iOS.ipa
             echo "BUILD_MODE=ipa" >> "$GITHUB_ENV"
           else
-            echo "ℹ️ Apple signing secrets not set — building unsigned iOS Simulator .app..."
+            echo "ℹ️ Apple signing secrets not set — building unsigned iphoneos (.ipa) for Sideloadly / AltStore testing..."
             xcodebuild -workspace "$WORKSPACE" \
               -scheme "$SCHEME" \
               -configuration Release \
-              -sdk iphonesimulator \
+              -sdk iphoneos \
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
               CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
               build
 
-            APP_PATH=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphonesimulator" -maxdepth 1 -name "*.app" | head -n 1)
-            ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "build/ios-out/Sensoria-iOS-Simulator.app.zip"
-            echo "BUILD_MODE=simulator" >> "$GITHUB_ENV"
+            APP_PATH=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" | head -n 1)
+            mkdir -p "$RUNNER_TEMP/ipa_stage/Payload"
+            cp -R "$APP_PATH" "$RUNNER_TEMP/ipa_stage/Payload/"
+            (cd "$RUNNER_TEMP/ipa_stage" && zip -qry "$GITHUB_WORKSPACE/build/ios-out/Sensoria-iOS-Unsigned.ipa" Payload)
+            echo "BUILD_MODE=unsigned_ipa" >> "$GITHUB_ENV"
           fi
 
       - name: 🏷️ Publish iOS Build to GitHub Releases
@@ -153,10 +157,17 @@ jobs:
 
           if [ "$BUILD_MODE" = "ipa" ]; then
             ASSET="build/ios-out/Sensoria-iOS.ipa"
-            NOTE="✅ Signed iOS .ipa build dari commit ${{ github.sha }} (siap install di device iOS via Apple Configurator / Xcode / AltStore / TestFlight)."
+            NOTE="✅ Signed iOS .ipa build dari commit ${{ github.sha }} (siap install di device iOS via Apple Configurator / Xcode / TestFlight)."
           else
-            ASSET="build/ios-out/Sensoria-iOS-Simulator.app.zip"
-            NOTE="ℹ️ iOS Simulator build (.app.zip) dari commit ${{ github.sha }}. Untuk menghasilkan file .ipa yang bisa diinstall di iPhone/iPad fisik, tambahkan GitHub Secrets: IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD, dan IOS_PROVISIONING_PROFILE_BASE64."
+            ASSET="build/ios-out/Sensoria-iOS-Unsigned.ipa"
+            NOTE="✅ iOS device build (.ipa unsigned, ARM64) dari commit ${{ github.sha }}.
+
+          Cara install langsung ke iPhone/iPad dari Windows (tanpa akun Apple Developer berbayar):
+          1. Unduh Sensoria-iOS-Unsigned.ipa dan install Sideloadly (sideloadly.io) di Windows.
+          2. Hubungkan iPhone/iPad via kabel USB, buka Sideloadly, tarik file .ipa, masukkan Apple ID Anda, lalu klik Start.
+          3. Di iPhone/iPad: Settings → General → VPN & Device Management → Trust Apple ID Anda (dan aktifkan Developer Mode di Privacy & Security).
+
+          Untuk signed .ipa otomatis tanpa Sideloadly, tambahkan GitHub Secrets: IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD, dan IOS_PROVISIONING_PROFILE_BASE64."
           fi
 
           gh release create "$TAG" \
