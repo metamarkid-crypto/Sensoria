@@ -9,6 +9,7 @@ interface AACCardProps {
   onPress: (word: AACWord) => void;
   onLongPress?: (word: AACWord) => void;
   size?: 'small' | 'large';
+  isTablet?: boolean;
 }
 
 /**
@@ -69,7 +70,7 @@ const FONT_SIZE_MAP: Record<'A-' | 'A' | 'A+', number> = {
   'A+': 18,
 };
 
-const AACCard = React.memo(({ item, onPress, onLongPress }: AACCardProps) => {
+const AACCard = React.memo(({ item, onPress, onLongPress, isTablet }: AACCardProps) => {
   const language = useAACStore(state => state.language);
   const childProfile = useAACStore(state => state.childProfile);
   const textSize = useAACStore(state => state.textSize);
@@ -117,7 +118,7 @@ const AACCard = React.memo(({ item, onPress, onLongPress }: AACCardProps) => {
   const bgColor = activePalette?.bg ?? '#FFFFFF';
   const borderColor = activePalette?.border ?? (highContrast ? '#0B2545' : '#F1F5F9');
 
-  const getFontSize = () => FONT_SIZE_MAP[textSize] ?? 15;
+  const getFontSize = () => (FONT_SIZE_MAP[textSize] ?? 15) + (isTablet ? 2 : 0);
 
   // --- ACCESSIBILITY LOGIC ---
   const handleAction = () => {

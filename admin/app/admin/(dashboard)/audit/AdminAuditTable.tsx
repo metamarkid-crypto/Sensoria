@@ -54,6 +54,7 @@ const ACTION_STYLES: Record<string, string> = {
   emergency_locate: VIOLET_BADGE,
   parent_contact_update: VIOLET_BADGE,
   parent_slot_grant: AMBER_BADGE,
+  family_unlink: RED_BADGE,
   qris_merchant_link: BLUE_BADGE,
   qris_static_qr_set: BLUE_BADGE,
   qris_token_refresh: BLUE_BADGE,

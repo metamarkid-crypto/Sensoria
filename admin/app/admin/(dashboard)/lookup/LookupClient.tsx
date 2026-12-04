@@ -182,6 +182,7 @@ export default function LookupClient({
           onPurge={(d) => setPurgeTarget(d)}
           onEmergencyLocate={handleEmergencyLocate}
           emergencyBusy={emergencyBusy}
+          onRefreshDossier={() => selectDevice(dossier.device.id)}
         />
       ) : null}
 

@@ -428,6 +428,11 @@ export default function AdminDevicesTable({
                 onPurge={(d) => setPurgeTarget(d)}
                 onEmergencyLocate={handleEmergencyLocate}
                 emergencyBusy={emergencyBusy}
+                onRefreshDossier={() => {
+                  const id = selectedDossier.device.id;
+                  getDeviceDossierAction(id).then(setFallbackDossier);
+                  router.refresh();
+                }}
               />
             </>
           ) : (

@@ -14,26 +14,38 @@ interface AACGridProps {
 
 export default function AACGrid({ words, onWordPress, onWordLongPress, emptyState }: AACGridProps) {
   const { cardSize, cardSpacing } = useAACStore();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const [containerWidth, setContainerWidth] = React.useState(width);
+
+  const effectiveWidth = containerWidth > 0 ? containerWidth : width;
+  const isTablet = Math.min(width, height) >= 600;
+  const isLandscape = width > height;
 
   const getNumColumns = () => {
-    const base =
-      cardSize === 'S' ? 5 :
-      cardSize === 'M' ? 4 :
-      cardSize === 'XL' ? 2 : 3;
+    if (isTablet) {
+      if (isLandscape) {
+        return cardSize === 'S' ? 7 : cardSize === 'M' ? 6 : cardSize === 'XL' ? 4 : 5;
+      }
+      return cardSize === 'S' ? 6 : cardSize === 'M' ? 5 : cardSize === 'XL' ? 3 : 4;
+    }
 
-    // Responsive expansion for landscape phones & tablets so cards keep
-    // comfortable touch targets without stretching across wide viewports.
-    if (width >= 1000) return base + 3;
-    if (width >= 740) return base + 2;
-    if (width >= 540) return base + 1;
-    return base;
+    if (isLandscape) {
+      return cardSize === 'S' ? 7 : cardSize === 'M' ? 6 : cardSize === 'XL' ? 4 : 5;
+    }
+    return cardSize === 'S' ? 5 : cardSize === 'M' ? 4 : cardSize === 'XL' ? 2 : 3;
   };
-  
+
   const columns = getNumColumns();
+  const cellWidth = Math.floor((effectiveWidth - cardSpacing) / columns);
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 0 && Math.abs(w - containerWidth) > 1) setContainerWidth(w);
+      }}
+    >
       <FlatList
         key={`grid-${columns}`}
         data={words}
@@ -41,8 +53,8 @@ export default function AACGrid({ words, onWordPress, onWordLongPress, emptyStat
         numColumns={columns}
         contentContainerStyle={[styles.listContainer, { padding: cardSpacing / 2 }]}
         renderItem={({ item }) => (
-          <View style={{ flex: 1 / columns, padding: cardSpacing / 2, maxWidth: `${100 / columns}%` }}>
-            <AACCard item={item} onPress={onWordPress} onLongPress={onWordLongPress} />
+          <View style={{ width: cellWidth, padding: cardSpacing / 2 }}>
+            <AACCard item={item} onPress={onWordPress} onLongPress={onWordLongPress} isTablet={isTablet} />
           </View>
         )}
         showsVerticalScrollIndicator={false}

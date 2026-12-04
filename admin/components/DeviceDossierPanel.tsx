@@ -14,6 +14,7 @@ import {
   Phone,
   Plus,
   Pencil,
+  Unlink,
 } from "lucide-react";
 import clsx from "clsx";
 import {
@@ -33,6 +34,7 @@ import type {
 import {
   updateParentContactAction,
   grantParentSlotAction,
+  unlinkFamilyLinkAction,
 } from "@/app/admin/(dashboard)/lookup/actions";
 
 /**
@@ -65,7 +67,7 @@ const KIND_ICON = {
 } as const;
 
 /** Manual "+1 slot" grant cap — beyond this, point admins at slot packs. */
-const MAX_GRANTABLE_SLOTS = 3;
+const MAX_GRANTABLE_SLOTS = 10;
 
 export default function DeviceDossierPanel({
   dossier,
@@ -74,6 +76,7 @@ export default function DeviceDossierPanel({
   onPurge,
   onEmergencyLocate,
   emergencyBusy = false,
+  onRefreshDossier,
 }: {
   dossier: DeviceDossier;
   dashboardOwner: boolean;
@@ -87,6 +90,7 @@ export default function DeviceDossierPanel({
     reason: string,
   ) => Promise<EmergencyLocation | null>;
   emergencyBusy?: boolean;
+  onRefreshDossier?: () => void;
 }) {
   const effectiveCanEditEntitlement = canEditEntitlement ?? dashboardOwner;
 
@@ -107,6 +111,12 @@ export default function DeviceDossierPanel({
   const [contactMsg, setContactMsg] = useState<string | null>(null);
   /** +1 slot confirm (entitlement-capable roles only). */
   const [grantSlotOpen, setGrantSlotOpen] = useState(false);
+  /** Confirm dialog target for unlinking a parent <-> child pair. */
+  const [unlinkTarget, setUnlinkTarget] = useState<{
+    childDeviceId: string;
+    parentDeviceId: string;
+    label: string;
+  } | null>(null);
 
   const saveContact = (parentDeviceId: string) => {
     const draft = contactDrafts[parentDeviceId];
@@ -125,6 +135,7 @@ export default function DeviceDossierPanel({
           delete next[parentDeviceId];
           return next;
         });
+        onRefreshDossier?.();
         router.refresh();
       }
     });
@@ -135,7 +146,24 @@ export default function DeviceDossierPanel({
     startBusy(async () => {
       const res = await grantParentSlotAction(dossier.device.id, 1);
       setContactMsg(res.message);
-      if (res.ok) router.refresh();
+      if (res.ok) {
+        onRefreshDossier?.();
+        router.refresh();
+      }
+    });
+  };
+
+  const confirmUnlink = () => {
+    if (!unlinkTarget) return;
+    const target = unlinkTarget;
+    setUnlinkTarget(null);
+    startBusy(async () => {
+      const res = await unlinkFamilyLinkAction(target.childDeviceId, target.parentDeviceId);
+      setContactMsg(res.message);
+      if (res.ok) {
+        onRefreshDossier?.();
+        router.refresh();
+      }
     });
   };
 
@@ -304,6 +332,11 @@ export default function DeviceDossierPanel({
             {fmtDate(dossier.currentSubscription.endsAt)}
           </p>
         ) : null}
+        {contactMsg ? (
+          <p className="mt-3 rounded-2xl border border-primary-line bg-primary-soft/60 px-3.5 py-2 text-xs font-medium text-primary-deep">
+            {contactMsg}
+          </p>
+        ) : null}
       </Card>
 
       {/* ── Family: THE answer to "who is linked, and how do I reach them?" ── */}
@@ -352,21 +385,40 @@ export default function DeviceDossierPanel({
                           </p>
                         </div>
                         {!editing ? (
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() =>
-                              setContactDrafts((d) => ({
-                                ...d,
-                                [p.parentDeviceId]: {
-                                  name: d[p.parentDeviceId]?.name ?? p.contactName ?? "",
-                                  phone: d[p.parentDeviceId]?.phone ?? p.contactPhone ?? "",
-                                },
-                              }))
-                            }
-                          >
-                            <Pencil size={13} /> Edit
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() =>
+                                setContactDrafts((d) => ({
+                                  ...d,
+                                  [p.parentDeviceId]: {
+                                    name: d[p.parentDeviceId]?.name ?? p.contactName ?? "",
+                                    phone: d[p.parentDeviceId]?.phone ?? p.contactPhone ?? "",
+                                  },
+                                }))
+                              }
+                            >
+                              <Pencil size={13} /> Edit
+                            </button>
+                            {effectiveCanEditEntitlement ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                title="Putuskan tautan perangkat orang tua ini dari anak"
+                                className="btn-ghost border-[var(--red-line)] bg-[var(--red-tint)] text-[var(--red-strong)] hover:opacity-90"
+                                onClick={() =>
+                                  setUnlinkTarget({
+                                    childDeviceId: dossier.device.id,
+                                    parentDeviceId: p.parentDeviceId,
+                                    label: p.contactName ?? p.label ?? p.parentDeviceId.slice(0, 8),
+                                  })
+                                }
+                              >
+                                <Unlink size={13} /> Putuskan
+                              </button>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
                       <p className="mt-2 flex items-center gap-1.5 text-xs">
@@ -527,11 +579,30 @@ export default function DeviceDossierPanel({
                         pairing {c.pairingCode ?? "—"} · seen {fmtDate(c.lastSeen)}
                       </p>
                     </div>
-                    {c.subscriptionStatus ? (
-                      <SubscriptionBadge status={c.subscriptionStatus} />
-                    ) : (
-                      <span className="text-xs text-ink-3">no sub</span>
-                    )}
+                    <div className="flex shrink-0 items-center gap-2">
+                      {c.subscriptionStatus ? (
+                        <SubscriptionBadge status={c.subscriptionStatus} />
+                      ) : (
+                        <span className="text-xs text-ink-3">no sub</span>
+                      )}
+                      {effectiveCanEditEntitlement ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          title="Putuskan tautan anak ini dari perangkat orang tua"
+                          className="btn-ghost border-[var(--red-line)] bg-[var(--red-tint)] text-[var(--red-strong)] hover:opacity-90"
+                          onClick={() =>
+                            setUnlinkTarget({
+                              childDeviceId: c.deviceId,
+                              parentDeviceId: dossier.device.id,
+                              label: c.nickname ?? c.fullName ?? c.deviceId.slice(0, 8),
+                            })
+                          }
+                        >
+                          <Unlink size={13} /> Putuskan
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -762,6 +833,26 @@ export default function DeviceDossierPanel({
           confirmLabel="Grant +1 slot"
           onCancel={() => setGrantSlotOpen(false)}
           onConfirm={grantSlot}
+        />
+      ) : null}
+
+      {unlinkTarget ? (
+        <ConfirmDialog
+          open
+          tone="danger"
+          busy={busy}
+          title="Putuskan tautan perangkat?"
+          body={
+            <span>
+              Tautan antara{" "}
+              <strong>{unlinkTarget.label}</strong> dan perangkat ini akan
+              diputuskan. Perangkat orang tua tersebut tidak akan lagi menerima
+              lokasi atau mengirim pesan ke anak ini sampai ditautkan ulang.
+            </span>
+          }
+          confirmLabel="Putuskan tautan"
+          onCancel={() => setUnlinkTarget(null)}
+          onConfirm={confirmUnlink}
         />
       ) : null}
     </div>

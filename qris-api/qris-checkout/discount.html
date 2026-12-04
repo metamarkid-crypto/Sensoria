@@ -5,12 +5,13 @@
   under a row lock. `applied` / `error` are pre-rendered fragments.
 -->
 <form method="get" action="{{action}}" class="card disc">
-  <label class="disc-title" for="promo-code">{{title}}</label>
+  <label class="disc-lbl" for="promo-code">{{title}}</label>
   <div class="disc-row">
     <input
       id="promo-code"
       name="code"
       type="text"
+      class="disc-in"
       value="{{code}}"
       placeholder="{{placeholder}}"
       autocomplete="off"

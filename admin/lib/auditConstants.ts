@@ -31,6 +31,7 @@ export const AUDIT_ACTIONS = [
   "support_lookup",
   "parent_contact_update",
   "parent_slot_grant",
+  "family_unlink",
   "privacy_purge_locations",
   "emergency_locate",
   "qris_merchant_link",

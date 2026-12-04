@@ -215,6 +215,56 @@ export async function grantParentSlotAction(
   }
 }
 
+/**
+ * Unlink a parent device from a child device (`family_links`).
+ * Requires `devices:entitlement` capability or Owner.
+ */
+export async function unlinkFamilyLinkAction(
+  childDeviceId: string,
+  parentDeviceId: string,
+): Promise<{ ok: boolean; message: string }> {
+  try {
+    const actor = await getAdminOrNull();
+    if (!actor) return { ok: false, message: "Unauthorized" };
+    if (
+      (!canAccessPage(actor, "lookup") && !canAccessPage(actor, "devices")) ||
+      !hasCapability(actor, "devices:entitlement")
+    ) {
+      return { ok: false, message: "Role akun Anda tidak memiliki izin memutuskan tautan perangkat." };
+    }
+    if (!UUID_RE.test(childDeviceId) || !UUID_RE.test(parentDeviceId)) {
+      return { ok: false, message: "Invalid device id." };
+    }
+
+    const db = createServiceClient();
+    const { data: deleted, error } = await db
+      .from("family_links")
+      .delete()
+      .eq("child_device_id", childDeviceId)
+      .eq("parent_device_id", parentDeviceId)
+      .select("id");
+
+    if (error) return { ok: false, message: error.message };
+    if (!deleted || deleted.length === 0) {
+      return { ok: false, message: "Tautan tidak ditemukan atau sudah terputus." };
+    }
+
+    revalidatePath("/admin/devices");
+    revalidatePath("/admin/lookup");
+    await writeAudit({
+      action: "family_unlink",
+      scope: "family",
+      description: `Unlinked parent ${parentDeviceId} from child ${childDeviceId}`,
+      actorEmail: actor.email,
+      metadata: { child_device_id: childDeviceId, parent_device_id: parentDeviceId },
+    });
+    return { ok: true, message: "Tautan orang tua & anak berhasil diputuskan." };
+  } catch (err) {
+    if (isAuthzError(err)) return { ok: false, message: err.message };
+    return { ok: false, message: "Gagal memutuskan tautan — cek log server." };
+  }
+}
+
 export interface PurgeLocationsResult {
   ok: boolean;
   message: string;
