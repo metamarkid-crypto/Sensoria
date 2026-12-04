@@ -8,7 +8,16 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "id.sensoria.aac",
+      "buildNumber": "19",
+      "associatedDomains": ["applinks:aacsensoria.id"],
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Sensoria menggunakan kamera untuk menambahkan gambar kartu komunikasi baru.",
+        "NSPhotoLibraryUsageDescription": "Sensoria mengakses galeri foto untuk memilih gambar kartu komunikasi.",
+        "NSPhotoLibraryAddUsageDescription": "Sensoria menyimpan gambar kartu yang dibuat ke galeri foto."
+      }
     },
     "android": {
       "adaptiveIcon": {
