@@ -6,7 +6,7 @@ import { useNavigation } from '@react-navigation/native';
 import Slider from '@react-native-community/slider';
 import { useAACStore } from '../store/useAACStore';
 import { useSettingsSync } from '../hooks/useSettingsSync';
-import { playTTS } from '../services/ai/audioManager';
+import { playTTS, playWordSequence } from '../services/ai/audioManager';
 import { requestNotificationPermission } from '../services/notifications/messageAlerts';
 import { useTranslation } from '../i18n';
 
@@ -90,6 +90,10 @@ export default function VoiceSettingsScreen() {
   };
 
   const handleTestVoice = () => {
+    if (language === 'id') {
+      void playWordSequence(['Halo', 'Saya', 'Senang'], 'id', 'Child');
+      return;
+    }
     playTTS(t('voice.testSentence'), language, 'Child');
   };
 

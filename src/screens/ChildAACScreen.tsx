@@ -16,7 +16,7 @@ import CalmModeModal from '../components/sensory/CalmModeModal';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
-import { playTTS, clearAudioCache } from '../services/ai/audioManager';
+import { playTTS, playWordSequence, clearAudioCache } from '../services/ai/audioManager';
 import { useAccessibleAction } from '../hooks/useAccessibleAction';
 import { useTapGuard } from '../hooks/useTapGuard';
 import { useTranslation, translate, type TranslationKey } from '../i18n';
@@ -476,8 +476,8 @@ export default function ChildAACScreen() {
   const handleSpeakAll = () => {
     if (currentSentence.length === 0) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    const fullText = currentSentence.map(w => resolveWordText(w, language)).join(' ');
-    playTTS(fullText, language, 'Child');
+    const words = currentSentence.map(w => resolveWordText(w, language));
+    void playWordSequence(words, language, 'Child');
   };
 
   const handleSendToParent = async () => {

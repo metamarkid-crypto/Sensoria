@@ -8,7 +8,7 @@ const OUTPUT_FILE = path.join(__dirname, '../src/assets/audioMap.ts');
 //   assets/audio/{profile}/{word}.mp3            → key "{word}_{profile}"     (Indonesian recordings, flat/legacy layout)
 //   assets/audio/{lang}/{profile}/{word}.mp3     → key "{word}_{profile}_{lang}"
 const LANG_FOLDERS = ['id', 'en', 'zh'];
-const PROFILES = ['ayah', 'ibu', 'pria', 'wanita'];
+const PROFILES = ['ayah', 'ibu', 'pria', 'pria2', 'wanita', 'wanita2'];
 
 function scanProfileDir(profilePath, keyPrefix) {
   const mapping = {};

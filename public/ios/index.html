@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="id" class="scroll-smooth">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Sensoria AAC untuk iOS — Program Beta Tester Resmi (iPhone &amp; iPad)</title>
+<meta name="description" content="Unduh Sensoria AAC versi iOS (.ipa) dan ikuti panduan resmi instalasi Beta Tester untuk iPhone & iPad.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://aacsensoria.id/ios/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aacsensoria.id/ios/">
+<meta property="og:title" content="Sensoria AAC untuk iOS — Program Beta Tester Resmi">
+<meta property="og:description" content="Unduh file .ipa Sensoria AAC terbaru untuk iPhone & iPad beserta panduan instalasi tester langkah demi langkah.">
+<meta property="og:image" content="https://aacsensoria.id/assets/og-sensoria.png">
+<meta property="og:site_name" content="Sensoria AAC">
+<meta property="og:locale" content="id_ID">
+<link rel="icon" type="image/png" href="../assets/sensoria.png">
+<link rel="apple-touch-icon" href="../assets/sensoria.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --blue:#1677e8;--blue2:#0d55b5;--navy:#103b73;--pink:#f53283;--green:#16a34a;--teal:#0d9488;--amber:#d97706;
+  --ink:#102f57;--muted:#5b708b;--line:#e4edf7;--soft:#f4f9ff;--white:#fff;
+  --shadow:0 24px 64px rgba(16,59,115,.11);--shadow2:0 12px 30px rgba(16,59,115,.07);
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Nunito',system-ui,-apple-system,sans-serif;color:var(--ink);background:#fff;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+img{max-width:100%;display:block}
+.container{width:min(1080px,calc(100% - 32px));margin:auto}
+
+/* Navbar */
+.nav{position:fixed;inset:0 0 auto;z-index:100;background:rgba(255,255,255,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid rgba(228,237,247,.9)}
+.nav-inner{height:70px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand img{height:42px;width:42px;border-radius:12px;flex-shrink:0}
+.brand-text{font-weight:900;font-size:1.3rem;color:var(--navy);letter-spacing:-.025em;white-space:nowrap}
+.brand-dot{color:var(--pink)}
+.nav-actions{display:flex;align-items:center;gap:14px}
+.nav-link{font-weight:800;color:#4a6280;font-size:14px;white-space:nowrap}
+.nav-link:hover{color:var(--blue)}
+.nav-cta{background:var(--navy);color:#fff;padding:9px 16px;border-radius:999px;font-weight:800;font-size:13px;box-shadow:0 8px 20px rgba(16,59,115,.2);transition:.2s;white-space:nowrap}
+.nav-cta:hover{background:#0b2b55;transform:translateY(-1px)}
+
+/* Hero */
+.hero{position:relative;overflow:hidden;padding:112px 0 64px;background:linear-gradient(145deg,#eef6ff 0%,#fff9fc 52%,#effcf7 100%)}
+.hero:before{content:"";position:absolute;width:520px;height:520px;right:-180px;top:-180px;border-radius:50%;background:radial-gradient(circle,rgba(22,119,232,.14),transparent 68%);pointer-events:none}
+.hero-grid{position:relative;z-index:1;display:grid;grid-template-columns:1.15fr .85fr;gap:36px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:#fff;border:1px solid #dce8f8;color:var(--blue2);font-weight:900;font-size:12.5px;box-shadow:0 6px 20px rgba(16,59,115,.06)}
+.eyebrow .dot{width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;box-shadow:0 0 0 4px rgba(34,197,94,.18)}
+h1{font-size:clamp(30px,4.5vw,48px);line-height:1.1;letter-spacing:-1.2px;margin:16px 0 14px;font-weight:900;color:var(--navy)}
+.grad{background:linear-gradient(90deg,var(--blue2),var(--blue),var(--teal));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-copy{font-size:16.5px;color:#526a87;margin:0 0 24px;font-weight:600;max-width:560px}
+
+/* CTA Row */
+.cta-row{display:flex;align-items:stretch;gap:12px;flex-wrap:wrap}
+.apple-btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;background:#0f172a;color:#fff;padding:14px 24px;border-radius:18px;font-weight:800;box-shadow:0 16px 34px rgba(15,23,42,.22);transition:.2s;min-height:58px}
+.apple-btn:hover{background:#1e293b;transform:translateY(-2px)}
+.apple-btn small{display:block;font-size:11px;font-weight:700;opacity:.78;line-height:1.1}
+.apple-btn span{display:block;font-size:16.5px;font-weight:900;line-height:1.2}
+.sec-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:var(--blue2);border:1.5px solid #cde0f7;padding:14px 20px;border-radius:18px;font-weight:900;font-size:14.5px;transition:.2s;min-height:58px}
+.sec-btn:hover{background:#f3f8ff;border-color:var(--blue)}
+
+/* Meta Pills */
+.meta-strip{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.meta-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.85);border:1px solid var(--line);font-size:12.5px;font-weight:800;color:var(--muted)}
+.meta-pill strong{color:var(--navy)}
+
+/* Warning Callout */
+.alert-card{margin-top:22px;background:#fffbeb;border:1.5px solid #fde68a;border-radius:20px;padding:16px 18px;display:flex;align-items:flex-start;gap:12px}
+.alert-icon{width:34px;height:34px;border-radius:11px;background:#fef3c7;color:var(--amber);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-weight:900;font-size:16px}
+.alert-card h3{margin:0 0 4px;font-size:14.5px;font-weight:900;color:#92400e}
+.alert-card p{margin:0;font-size:13.5px;color:#78350f;font-weight:600;line-height:1.5}
+
+/* Right Info Card */
+.status-card{background:#fff;border:1px solid var(--line);border-radius:28px;padding:24px;box-shadow:var(--shadow)}
+.status-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.app-ident{display:flex;align-items:center;gap:12px}
+.app-ident img{width:54px;height:54px;border-radius:15px;box-shadow:0 8px 18px rgba(16,59,115,.12)}
+.app-ident h2{margin:0;font-size:18px;font-weight:900;color:var(--navy)}
+.app-ident p{margin:2px 0 0;font-size:12.5px;font-weight:700;color:var(--muted)}
+.badge-beta{padding:5px 11px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:11.5px;font-weight:900;text-transform:uppercase;letter-spacing:.05em}
+.spec-list{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
+.spec-item{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.spec-item span{display:block;font-size:11.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.spec-item strong{display:block;margin-top:3px;font-size:14.5px;font-weight:900;color:var(--navy)}
+.compat-note{background:#f8fafc;border:1px dashed #cbd5e1;border-radius:16px;padding:12px 14px;font-size:12.5px;font-weight:700;color:#475569;display:flex;align-items:center;gap:10px}
+
+/* Section */
+.section{padding:64px 0}
+.section-alt{background:var(--soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.section-head{text-align:center;max-width:680px;margin:0 auto 36px}
+.section-head h2{font-size:clamp(24px,3.2vw,36px);line-height:1.15;letter-spacing:-.8px;margin:0 0 10px;font-weight:900;color:var(--navy)}
+.section-head p{margin:0;font-size:15.5px;color:var(--muted);font-weight:600}
+
+/* Method Tabs */
+.tabs{display:flex;justify-content:center;gap:10px;margin-bottom:28px;flex-wrap:wrap}
+.tab-btn{padding:11px 20px;border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--muted);font-weight:800;font-size:14px;transition:.2s}
+.tab-btn.is-active{background:var(--navy);color:#fff;border-color:var(--navy);box-shadow:0 10px 24px rgba(16,59,115,.18)}
+.tab-panel{display:none}
+.tab-panel.is-active{display:block}
+
+/* Steps Grid */
+.steps{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+.step-card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:22px;box-shadow:var(--shadow2);position:relative;display:flex;gap:16px;align-items:flex-start}
+.step-num{width:40px;height:40px;border-radius:14px;background:linear-gradient(135deg,var(--blue),var(--blue2));color:#fff;font-weight:900;font-size:17px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 8px 18px rgba(22,119,232,.25)}
+.step-body h3{margin:0 0 6px;font-size:16.5px;font-weight:900;color:var(--navy)}
+.step-body p{margin:0;font-size:14px;color:var(--muted);font-weight:600;line-height:1.55}
+.step-link{display:inline-flex;align-items:center;gap:5px;margin-top:10px;color:var(--blue);font-weight:800;font-size:13.5px}
+.step-link:hover{text-decoration:underline}
+
+/* TestFlight Coming Soon Box */
+.tf-box{max-width:680px;margin:0 auto;background:#fff;border:1.5px solid #cfe3fb;border-radius:26px;padding:28px 24px;text-align:center;box-shadow:var(--shadow2)}
+.tf-badge{display:inline-block;padding:6px 14px;border-radius:999px;background:#eff6ff;color:var(--blue2);font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px}
+.tf-box h3{margin:0 0 10px;font-size:21px;font-weight:900;color:var(--navy)}
+.tf-box p{margin:0 auto 20px;max-width:520px;font-size:14.5px;color:var(--muted);font-weight:600}
+
+/* FAQ */
+.faq-list{max-width:780px;margin:0 auto;display:grid;gap:12px}
+.faq-item{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 6px 18px rgba(16,59,115,.04)}
+.faq-item summary{list-style:none;padding:18px 20px;font-weight:900;font-size:15.5px;color:var(--navy);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary:after{content:"+";font-size:20px;font-weight:800;color:var(--blue);transition:.2s;flex-shrink:0}
+.faq-item[open] summary:after{transform:rotate(45deg)}
+.faq-ans{padding:0 20px 18px;font-size:14px;color:var(--muted);font-weight:600;line-height:1.6}
+
+/* Footer */
+.footer{padding:36px 0 48px;border-top:1px solid var(--line);background:#fff}
+.footer-inner{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.footer-links{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-size:13.5px;font-weight:800;color:var(--muted)}
+.footer-links a:hover{color:var(--blue)}
+.footer-copy{font-size:13px;color:var(--muted);font-weight:700}
+
+/* Mobile Responsive */
+@media (max-width:860px){
+  .hero-grid{grid-template-columns:1fr;gap:26px}
+  .steps{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .container{width:calc(100% - 28px)}
+  .nav-inner{height:64px}
+  .brand-text{font-size:1.15rem}
+  .nav-link.hide-sm{display:none}
+  .hero{padding:92px 0 46px}
+  h1{font-size:29px;letter-spacing:-.8px}
+  .hero-copy{font-size:15px}
+  .cta-row{flex-direction:column}
+  .apple-btn,.sec-btn{width:100%}
+  .status-card{padding:18px;border-radius:22px}
+  .spec-list{grid-template-columns:1fr 1fr;gap:10px}
+  .step-card{padding:18px;border-radius:20px;gap:12px}
+  .step-num{width:34px;height:34px;border-radius:11px;font-size:15px}
+  .section{padding:48px 0}
+  .tab-btn{width:100%;text-align:center}
+  .footer-inner{flex-direction:column;align-items:flex-start}
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="container nav-inner">
+    <a href="/" class="brand">
+      <img src="../assets/sensoria.png" alt="Logo Sensoria AAC">
+      <span class="brand-text">Sensoria<span class="brand-dot">.</span></span>
+    </a>
+    <nav class="nav-actions">
+      <a href="#panduan" class="nav-link hide-sm">Panduan Install</a>
+      <a href="#faq" class="nav-link hide-sm">FAQ</a>
+      <a href="https://play.google.com/store/apps/details?id=id.sensoria.aac" target="_blank" rel="noopener" class="nav-cta">Versi Android</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <div class="eyebrow">
+          <span class="dot"></span>
+          <span id="hero-eyebrow">Program Beta Tester Resmi · iOS &amp; iPadOS</span>
+        </div>
+        <h1>Uji Coba <span class="grad">Sensoria AAC</span> di iPhone &amp; iPad Anda</h1>
+        <p class="hero-copy">
+          Terima kasih telah bergabung sebagai penguji awal Sensoria AAC versi iOS. Unduh paket instalasi terbaru dan ikuti panduan resmi di bawah agar aplikasi berjalan lancar di perangkat Apple Anda.
+        </p>
+
+        <div class="cta-row">
+          <a id="download-ipa-btn" href="https://github.com/metamarkid-crypto/Sensoria/releases" target="_blank" rel="noopener" class="apple-btn">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.83 1.14-1.98 1.01-3.12-.98.04-2.17.65-2.87 1.48-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.2-.55 2.88-1.37z"/>
+            </svg>
+            <div>
+              <small id="btn-sub">Unduh Paket iOS (.ipa)</small>
+              <span id="btn-main">Download Sensoria iOS</span>
+            </div>
+          </a>
+          <a href="#panduan" class="sec-btn">Baca Panduan Instalasi ↓</a>
+        </div>
+
+        <div class="meta-strip">
+          <span class="meta-pill">Versi: <strong id="meta-version">v1.0.19</strong></span>
+          <span class="meta-pill">Ukuran: <strong id="meta-size">Memuat…</strong></span>
+          <span class="meta-pill">Min. OS: <strong>iOS 15.1+</strong></span>
+        </div>
+
+        <div class="alert-card">
+          <div class="alert-icon">!</div>
+          <div>
+            <h3>Penting: Jangan buka file .ipa langsung dari WhatsApp / Safari iPhone</h3>
+            <p>
+              Sistem keamanan iOS melarang instalasi file <strong>.ipa</strong> langsung dari HP (akan muncul <em>"No file to preview"</em>). Unduh file ini di <strong>Laptop/PC Windows atau Mac</strong>, lalu pasang ke iPhone/iPad lewat Sideloadly (gratis, hanya 2 menit).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <aside class="status-card" aria-label="Informasi Rilis iOS">
+        <div class="status-head">
+          <div class="app-ident">
+            <img src="../assets/sensoria.png" alt="Sensoria AAC">
+            <div>
+              <h2>Sensoria AAC</h2>
+              <p>Bundle ID: id.sensoria.aac</p>
+            </div>
+          </div>
+          <span class="badge-beta">iOS Beta</span>
+        </div>
+
+        <div class="spec-list">
+          <div class="spec-item">
+            <span>Perangkat</span>
+            <strong>iPhone &amp; iPad</strong>
+          </div>
+          <div class="spec-item">
+            <span>Format Build</span>
+            <strong id="spec-format">IPA (ARM64)</strong>
+          </div>
+          <div class="spec-item">
+            <span>Rilis Terbaru</span>
+            <strong id="spec-date">Terbaru</strong>
+          </div>
+          <div class="spec-item">
+            <span>Status Akun</span>
+            <strong>Apple ID Biasa</strong>
+          </div>
+        </div>
+
+        <div class="compat-note">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1677e8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Build ini dikompilasi otomatis langsung dari kode resmi Sensoria melalui GitHub Actions (macOS Runner).</span>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="panduan" class="section section-alt">
+    <div class="container">
+      <div class="section-head">
+        <h2>Panduan Resmi Instalasi Beta Tester iOS</h2>
+        <p>Ikuti 4 langkah mudah di bawah ini untuk memasang Sensoria AAC di iPhone atau iPad Anda.</p>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn is-active" data-tab="sideloadly" role="tab" aria-selected="true">
+          Metode 1: Sideloadly (Aktif Sekarang)
+        </button>
+        <button type="button" class="tab-btn" data-tab="testflight" role="tab" aria-selected="false">
+          Metode 2: Apple TestFlight (Segera Hadir)
+        </button>
+      </div>
+
+      <div id="tab-sideloadly" class="tab-panel is-active">
+        <div class="steps">
+          <article class="step-card">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <h3>Unduh File .ipa di Laptop / PC</h3>
+              <p>
+                Buka halaman ini dari <strong>PC Windows atau Mac</strong>, lalu klik tombol <strong>Download Sensoria iOS</strong> di atas untuk menyimpan file <code>.ipa</code> ke komputer Anda.
+              </p>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <h3>Pasang Sideloadly &amp; Hubungkan Kabel USB</h3>
+              <p>
+                Unduh dan install <strong>Sideloadly</strong> (gratis). Khusus Windows, pastikan juga sudah memasang <strong>iTunes</strong> versi web Apple agar driver iPhone terbaca. Sambungkan iPhone/iPad lewat kabel USB lalu tekan <strong>Trust</strong> di layar HP.
+              </p>
+              <a href="https://sideloadly.io/" target="_blank" rel="noopener" class="step-link">Unduh Sideloadly (sideloadly.io) ↗</a>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <h3>Sign &amp; Install ke iPhone/iPad</h3>
+              <p>
+                Buka Sideloadly, tarik (<em>drag &amp; drop</em>) file <code>.ipa</code> ke kotak IPA, masukkan <strong>Apple ID biasa</strong> Anda (tidak perlu berbayar), lalu klik <strong>Start</strong>. Tunggu hingga muncul status <strong>Done</strong>.
+              </p>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">4</div>
+            <div class="step-body">
+              <h3>Aktifkan Trust &amp; Developer Mode di iOS</h3>
+              <p>
+                Di iPhone/iPad, buka <strong>Settings → General → VPN &amp; Device Management</strong> → ketuk email Apple ID Anda → pilih <strong>Trust</strong>. Untuk iOS 16+, aktifkan juga <strong>Settings → Privacy &amp; Security → Developer Mode</strong> lalu restart perangkat.
+              </p>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div id="tab-testflight" class="tab-panel">
+        <div class="tf-box">
+          <span class="tf-badge">Segera Tersedia</span>
+          <h3>Instalasi 1-Klik via Apple TestFlight</h3>
+          <p>
+            Kami sedang menyiapkan distribusi resmi melalui <strong>Apple TestFlight</strong> agar tester iOS cukup menekan satu tautan langsung dari Safari iPhone/iPad tanpa memerlukan laptop maupun kabel USB.
+          </p>
+          <a href="https://aacsensoria.id/" class="sec-btn">Kembali ke Beranda Sensoria</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq" class="section">
+    <div class="container">
+      <div class="section-head">
+        <h2>Pertanyaan Umum Tester iOS</h2>
+        <p>Jawaban cepat untuk kendala yang paling sering ditemui saat pengujian versi iOS.</p>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Kenapa muncul "No file to preview" saat membuka file .ipa di WhatsApp / Files iPhone?</summary>
+          <div class="faq-ans">
+            Itu adalah perilaku bawaan sistem keamanan Apple iOS. Berbeda dengan Android (.apk), iPhone tidak mengizinkan instalasi file <code>.ipa</code> secara langsung dari WhatsApp atau browser. Anda wajib memasangnya melalui <strong>Sideloadly</strong> di Windows/Mac atau menunggu tautan <strong>Apple TestFlight</strong>.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Apakah aman memasukkan Apple ID di Sideloadly?</summary>
+          <div class="faq-ans">
+            Sideloadly hanya menggunakan Apple ID Anda untuk meminta sertifikat penandatanganan pribadi langsung ke server resmi Apple (agar iPhone Anda mengizinkan aplikasi berjalan). Anda juga boleh memakai Apple ID sekunder khusus pengujian jika lebih nyaman.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Berapa lama aplikasi bisa dipakai setelah di-install lewat Sideloadly?</summary>
+          <div class="faq-ans">
+            Dengan Apple ID gratis, sertifikat pribadi Apple berlaku <strong>7 hari</strong>. Setelah 7 hari, cukup hubungkan kembali (atau aktifkan fitur <em>Wi-Fi Auto-Refresh</em> di Sideloadly) tanpa menghapus data aplikasi.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Apakah Sensoria AAC sudah tersedia untuk Android?</summary>
+          <div class="faq-ans">
+            Ya! Versi Android sudah rilis resmi di Google Play Store dan bisa langsung diunduh di <a href="https://play.google.com/store/apps/details?id=id.sensoria.aac" target="_blank" rel="noopener" style="color:var(--blue);font-weight:800">Google Play — Sensoria AAC ↗</a>.
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container footer-inner">
+    <div class="footer-copy">© 2026 Sensoria AAC · Program Beta Tester iOS Resmi</div>
+    <div class="footer-links">
+      <a href="/">Beranda</a>
+      <a href="/panduan/">Panduan</a>
+      <a href="/privacy/">Privasi</a>
+      <a href="https://play.google.com/store/apps/details?id=id.sensoria.aac" target="_blank" rel="noopener">Google Play</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  // Tab switcher
+  var tabBtns = document.querySelectorAll('.tab-btn');
+  tabBtns.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var target = btn.getAttribute('data-tab');
+      tabBtns.forEach(function(b){
+        var active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('.tab-panel').forEach(function(p){
+        p.classList.toggle('is-active', p.id === 'tab-' + target);
+      });
+    });
+  });
+
+  // Auto-resolve latest iOS .ipa release from GitHub Releases
+  fetch('https://api.github.com/repos/metamarkid-crypto/Sensoria/releases?per_page=15')
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(list){
+      if (!Array.isArray(list)) return;
+      var rel = list.find(function(x){
+        return x && typeof x.tag_name === 'string' && x.tag_name.indexOf('ios-') === 0 &&
+          Array.isArray(x.assets) && x.assets.some(function(a){ return /\.ipa$/i.test(a.name || ''); });
+      });
+      if (!rel) return;
+      var asset = rel.assets.find(function(a){ return /\.ipa$/i.test(a.name || ''); });
+      if (!asset || !asset.browser_download_url) return;
+
+      var btn = document.getElementById('download-ipa-btn');
+      var btnSub = document.getElementById('btn-sub');
+      var metaVer = document.getElementById('meta-version');
+      var metaSize = document.getElementById('meta-size');
+      var specFmt = document.getElementById('spec-format');
+      var specDate = document.getElementById('spec-date');
+
+      if (btn) btn.href = asset.browser_download_url;
+      var verMatch = rel.tag_name.match(/ios-(v[0-9.]+)/i);
+      var verText = verMatch ? verMatch[1] : rel.tag_name;
+      if (metaVer) metaVer.textContent = verText;
+      if (asset.size && metaSize) {
+        metaSize.textContent = (asset.size / (1024 * 1024)).toFixed(1) + ' MB';
+      }
+      if (btnSub) {
+        btnSub.textContent = asset.name + ' · ' + verText;
+      }
+      if (specFmt) {
+        specFmt.textContent = /unsigned/i.test(asset.name) ? 'IPA Unsigned (Sideloadly)' : 'IPA Signed';
+      }
+      if (rel.published_at && specDate) {
+        try {
+          specDate.textContent = new Intl.DateTimeFormat('id-ID', {
+            day: 'numeric', month: 'short', year: 'numeric'
+          }).format(new Date(rel.published_at));
+        } catch (e) {}
+      }
+    })
+    .catch(function(){
+      var metaSize = document.getElementById('meta-size');
+      if (metaSize) metaSize.textContent = 'Lihat di GitHub';
+    });
+})();
+</script>
+</body>
+</html>

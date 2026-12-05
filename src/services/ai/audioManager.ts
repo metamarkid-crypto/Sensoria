@@ -36,49 +36,111 @@ const TTS_LOCALES: Record<'id' | 'en' | 'zh' | 'ms', string> = {
   ms: 'ms-MY',
 };
 
-// UI voice presets (VoiceSettingsScreen) → optional offline asset profile +
-// custom-trained Fish Audio reference IDs.
-//
-// DESIGN (user decision, 2026-10-12):
-//   • Preset 1 (id-female-1 / id-male-1) = DEFAULT OFFLINE — dictionary words
-//     play the bundled clips (wanita/ / pria/) instantly, no network.
-//   • Preset 2 (id-female-2 / id-male-2) = FORCED FISH AUDIO — offlineProfile is
-//     deliberately absent, so EVERY tap (“bicara” on a dictionary card, a
-//     sentence, the “kirim” strip, the settings test button) streams Fish Audio
-//     with that preset’s custom-trained reference. When offline it falls back
-//     to System TTS (never silent), never to the preset-1 clips.
-//
-// NOTE: id-male-1/id-male-2 currently share the same env reference (.env), but
-// keep both entries so wiring does not change when a second boy model lands.
-// Strict 1:1 mapping to environment variables — NO string fallbacks. Every ID must
-// be the reference_id of a real custom Fish Audio model (configured via .env).
-const VOICE_PRESETS: Record<string, { referenceId: string; isMale: boolean; offlineProfile?: 'pria' | 'wanita' }> = {
+// All 4 UI voice presets (VoiceSettingsScreen) are backed by bundled offline
+// audio folders (wanita / wanita2 / pria / pria2) for instant, zero-network
+// playback on both single card taps and multi-word "Bicara" sentences.
+type OfflineProfile = 'pria' | 'pria2' | 'wanita' | 'wanita2' | 'ayah' | 'ibu';
+
+const VOICE_PRESETS: Record<string, { referenceId: string; isMale: boolean; offlineProfile: OfflineProfile }> = {
   'id-female-1': { referenceId: process.env.EXPO_PUBLIC_VOICE_GIRL as string, isMale: false, offlineProfile: 'wanita' },
-  'id-female-2': { referenceId: process.env.EXPO_PUBLIC_VOICE_GIRL_2 as string, isMale: false },
+  'id-female-2': { referenceId: process.env.EXPO_PUBLIC_VOICE_GIRL_2 as string, isMale: false, offlineProfile: 'wanita2' },
   'id-male-1': { referenceId: process.env.EXPO_PUBLIC_VOICE_BOY as string, isMale: true, offlineProfile: 'pria' },
-  'id-male-2': { referenceId: process.env.EXPO_PUBLIC_VOICE_BOY_2 as string, isMale: true },
+  'id-male-2': { referenceId: process.env.EXPO_PUBLIC_VOICE_BOY_2 as string, isMale: true, offlineProfile: 'pria2' },
 };
 
 const MALE_ROLE_KEYWORDS = ['ayah', 'papa', 'papi', 'abi', 'bapak', 'kakek', 'paman', 'om'];
 
-// Keep a single module-scoped player reference so rapid consecutive taps
-// cleanly pause/replace the previous clip instead of leaking or overlapping.
+// Keep a single module-scoped player reference + sequence counter so rapid
+// consecutive taps cleanly replace the previous clip or cancel a running sequence.
 let activePlayer: ReturnType<typeof createAudioPlayer> | null = null;
+let activeSequenceId = 0;
 
-const playWithManagedPlayer = async (source: any, volume: number) => {
-  await ensurePlaybackAudioMode();
-  if (activePlayer) {
-    try {
-      activePlayer.pause();
-      activePlayer.remove();
-    } catch {
-      /* previous player already released */
-    }
+const releaseActivePlayer = () => {
+  if (!activePlayer) return;
+  try {
+    activePlayer.pause();
+    activePlayer.remove();
+  } catch {
+    /* previous player already released */
   }
+  activePlayer = null;
+};
+
+const playWithManagedPlayer = async (source: any, volume: number, rate?: number) => {
+  activeSequenceId += 1;
+  await ensurePlaybackAudioMode();
+  releaseActivePlayer();
   const player = createAudioPlayer(source);
   activePlayer = player;
   player.volume = volume;
+  if (rate && rate !== 1 && typeof player.setPlaybackRate === 'function') {
+    try {
+      player.setPlaybackRate(rate);
+    } catch {
+      /* ignore unsupported rate */
+    }
+  }
   player.play();
+};
+
+const playClipAndWait = async (
+  source: any,
+  volume: number,
+  rate: number,
+  seqId: number,
+): Promise<boolean> => {
+  if (seqId !== activeSequenceId) return false;
+  await ensurePlaybackAudioMode();
+  if (seqId !== activeSequenceId) return false;
+
+  releaseActivePlayer();
+  const player = createAudioPlayer(source);
+  activePlayer = player;
+  player.volume = volume;
+  if (rate && rate !== 1 && typeof player.setPlaybackRate === 'function') {
+    try {
+      player.setPlaybackRate(rate);
+    } catch {
+      /* ignore unsupported rate */
+    }
+  }
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let sub: { remove: () => void } | null = null;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        sub?.remove();
+      } catch {
+        /* ignore */
+      }
+      resolve(ok);
+    };
+
+    const timer = setTimeout(() => finish(seqId === activeSequenceId), 4500);
+    try {
+      sub = player.addListener('playbackStatusUpdate', (status: any) => {
+        if (seqId !== activeSequenceId) {
+          finish(false);
+          return;
+        }
+        if (status?.didJustFinish) {
+          finish(true);
+        }
+      });
+    } catch {
+      // Fallback if listener fails: let timeout resolve
+    }
+
+    try {
+      player.play();
+    } catch {
+      finish(false);
+    }
+  });
 };
 
 // Resolve which voice and offline asset profile to use.
@@ -87,18 +149,16 @@ const playWithManagedPlayer = async (source: any, volume: number) => {
 const resolveVoice = (role: string): {
   voiceId: string;
   isMale: boolean;
-  offlineProfile: 'pria' | 'wanita' | 'ayah' | 'ibu' | null;
+  offlineProfile: OfflineProfile | null;
 } => {
   const store = useAACStore.getState();
 
   const preset = store.selectedVoice && VOICE_PRESETS[store.selectedVoice];
   if (role === 'Child' && preset) {
-    // Preset 2 has no offlineProfile → offlineProfile is null and the
-    // offline tier is deliberately skipped (forced Fish Audio route).
     return {
       voiceId: preset.referenceId,
       isMale: preset.isMale,
-      offlineProfile: preset.offlineProfile ?? null,
+      offlineProfile: preset.offlineProfile,
     };
   }
 
@@ -230,6 +290,36 @@ export const clearAudioCache = async (text: string, language: 'id' | 'en' | 'zh'
   }
 };
 
+export const playWordSequence = async (
+  words: string[],
+  language: 'id' | 'en' | 'zh' | 'ms',
+  role: string,
+) => {
+  const cleaned = words.map((w) => w.trim()).filter(Boolean);
+  if (cleaned.length === 0) return;
+  if (cleaned.length === 1) {
+    await playTTS(cleaned[0], language, role);
+    return;
+  }
+
+  // Option 1 (Full Offline Local-First): if every word in the sentence has a
+  // bundled local recording for the active voice profile, play them sequentially
+  // with 0 ms network latency and 100% consistent voice.
+  const assets = cleaned.map((w) => resolveLocalAudio(w, language, role));
+  if (assets.every(Boolean)) {
+    const store = useAACStore.getState();
+    const mySeqId = ++activeSequenceId;
+    for (const asset of assets) {
+      const ok = await playClipAndWait(asset, store.volume, store.speechRate, mySeqId);
+      if (!ok || mySeqId !== activeSequenceId) break;
+    }
+    return;
+  }
+
+  // Fallback for custom user cards or languages without bundled recordings.
+  await playTTS(cleaned.join(' '), language, role);
+};
+
 export const playTTS = async (text: string, language: 'id' | 'en' | 'zh' | 'ms', role: string) => {
   const store = useAACStore.getState();
   const { speechRate } = store;
@@ -240,7 +330,7 @@ export const playTTS = async (text: string, language: 'id' | 'en' | 'zh' | 'ms',
   const localAsset = resolveLocalAudio(text, language, role);
   if (localAsset) {
     try {
-      await playWithManagedPlayer(localAsset, store.volume);
+      await playWithManagedPlayer(localAsset, store.volume, speechRate);
       return;
     } catch (e) {
       console.log('Local asset playback failed, falling back to TTS:', e);
