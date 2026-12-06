@@ -5,7 +5,17 @@ import { localAudioMap } from '../../assets/audioMap';
 import { useAACStore } from '../../store/useAACStore';
 import { recordAudioAccess, getLRUAudioFiles, removeAudioMetadata } from '../db/sqlite';
 import { logger } from '../../utils/logger';
+import {
+  getDownloadedVoiceUri,
+  getCustomAudioUri,
+  saveCustomAudioBase64,
+  deleteCustomAudioFile,
+  syncVoicePacksInBackground,
+  type ChildVoiceProfile,
+} from './voicePackManager';
+import { sensoriaSignatureHeaders, QRIS_API_SECRET } from '../db/hmac';
 
+const VPS_TTS_URL = `${(process.env.EXPO_PUBLIC_QRIS_API_URL || 'https://api.aacsensoria.id').replace(/\/$/, '')}/api/tts`;
 const CACHE_DIR = FileSystem.cacheDirectory + 'fish_audio/';
 const MAX_CACHE_SIZE_MB = parseInt(process.env.EXPO_PUBLIC_MAX_AUDIO_CACHE_MB || '50', 10);
 
@@ -53,17 +63,39 @@ const MALE_ROLE_KEYWORDS = ['ayah', 'papa', 'papi', 'abi', 'bapak', 'kakek', 'pa
 // Keep a single module-scoped player reference + sequence counter so rapid
 // consecutive taps cleanly replace the previous clip or cancel a running sequence.
 let activePlayer: ReturnType<typeof createAudioPlayer> | null = null;
+let preloadedPlayer: ReturnType<typeof createAudioPlayer> | null = null;
 let activeSequenceId = 0;
 
-const releaseActivePlayer = () => {
-  if (!activePlayer) return;
+const safeRelease = (p: ReturnType<typeof createAudioPlayer> | null) => {
+  if (!p) return;
   try {
-    activePlayer.pause();
-    activePlayer.remove();
+    p.pause();
+    p.remove();
   } catch {
-    /* previous player already released */
+    /* already released */
   }
+};
+
+const releaseActivePlayer = () => {
+  safeRelease(activePlayer);
   activePlayer = null;
+  safeRelease(preloadedPlayer);
+  preloadedPlayer = null;
+};
+
+const configurePlayer = (
+  player: ReturnType<typeof createAudioPlayer>,
+  volume: number,
+  rate?: number,
+) => {
+  player.volume = volume;
+  if (rate && rate !== 1 && typeof player.setPlaybackRate === 'function') {
+    try {
+      player.setPlaybackRate(rate);
+    } catch {
+      /* ignore unsupported rate */
+    }
+  }
 };
 
 const playWithManagedPlayer = async (source: any, volume: number, rate?: number) => {
@@ -72,39 +104,14 @@ const playWithManagedPlayer = async (source: any, volume: number, rate?: number)
   releaseActivePlayer();
   const player = createAudioPlayer(source);
   activePlayer = player;
-  player.volume = volume;
-  if (rate && rate !== 1 && typeof player.setPlaybackRate === 'function') {
-    try {
-      player.setPlaybackRate(rate);
-    } catch {
-      /* ignore unsupported rate */
-    }
-  }
+  configurePlayer(player, volume, rate);
   player.play();
 };
 
-const playClipAndWait = async (
-  source: any,
-  volume: number,
-  rate: number,
+const waitPlayerFinish = (
+  player: ReturnType<typeof createAudioPlayer>,
   seqId: number,
 ): Promise<boolean> => {
-  if (seqId !== activeSequenceId) return false;
-  await ensurePlaybackAudioMode();
-  if (seqId !== activeSequenceId) return false;
-
-  releaseActivePlayer();
-  const player = createAudioPlayer(source);
-  activePlayer = player;
-  player.volume = volume;
-  if (rate && rate !== 1 && typeof player.setPlaybackRate === 'function') {
-    try {
-      player.setPlaybackRate(rate);
-    } catch {
-      /* ignore unsupported rate */
-    }
-  }
-
   return new Promise<boolean>((resolve) => {
     let settled = false;
     let sub: { remove: () => void } | null = null;
@@ -120,7 +127,7 @@ const playClipAndWait = async (
       resolve(ok);
     };
 
-    const timer = setTimeout(() => finish(seqId === activeSequenceId), 4500);
+    const timer = setTimeout(() => finish(seqId === activeSequenceId), 3500);
     try {
       sub = player.addListener('playbackStatusUpdate', (status: any) => {
         if (seqId !== activeSequenceId) {
@@ -141,6 +148,53 @@ const playClipAndWait = async (
       finish(false);
     }
   });
+};
+
+const playAssetsSequentially = async (assets: any[], volume: number, rate: number) => {
+  const seqId = ++activeSequenceId;
+  await ensurePlaybackAudioMode();
+  if (seqId !== activeSequenceId) return;
+
+  releaseActivePlayer();
+
+  let current = createAudioPlayer(assets[0]);
+  configurePlayer(current, volume, rate);
+  activePlayer = current;
+
+  for (let i = 0; i < assets.length; i++) {
+    if (seqId !== activeSequenceId) {
+      releaseActivePlayer();
+      return;
+    }
+
+    // Preload the next clip while the current clip plays so transition is < 15ms.
+    let next: ReturnType<typeof createAudioPlayer> | null = null;
+    if (i + 1 < assets.length) {
+      try {
+        next = createAudioPlayer(assets[i + 1]);
+        configurePlayer(next, volume, rate);
+        preloadedPlayer = next;
+      } catch {
+        next = null;
+      }
+    }
+
+    const ok = await waitPlayerFinish(current, seqId);
+    safeRelease(current);
+    if (activePlayer === current) activePlayer = null;
+
+    if (!ok || seqId !== activeSequenceId) {
+      safeRelease(next);
+      if (preloadedPlayer === next) preloadedPlayer = null;
+      return;
+    }
+
+    if (next) {
+      current = next;
+      activePlayer = current;
+      if (preloadedPlayer === next) preloadedPlayer = null;
+    }
+  }
 };
 
 // Resolve which voice and offline asset profile to use.
@@ -208,16 +262,41 @@ const resolveLocalAudio = (
   role: string
 ): any | null => {
   const profile = resolveAudioProfile(role);
-  // Forced-Fish route (preset 2 selected): never touch the bundled clips.
-  // Unknown preset id → resolveAudioProfile already fell back to the gender
-  // default, matching resolveVoice's fallback.
   if (!profile) return null;
-  return (
+
+  // For EN / MS / ZH, prefer the permanently downloaded ElevenLabs voice pack,
+  // then permanently saved custom card audio.
+  if (language !== 'id') {
+    const downloadedUri = getDownloadedVoiceUri(language, profile, text);
+    if (downloadedUri) return { uri: downloadedUri };
+    const customUri = getCustomAudioUri(language, profile, text);
+    if (customUri) return { uri: customUri };
+    return localAudioMap[`${text}_${profile}_${language}`] ?? null;
+  }
+
+  // Indonesian (`id`) is bundled directly inside the app via audioMap.ts,
+  // with permanent custom_audio fallback for user-added cards.
+  const bundled =
     localAudioMap[`${text}_${profile}_${language}`] ??
     localAudioMap[`${text}_${profile}`] ??
     localAudioMap[text] ??
-    null
-  );
+    null;
+  if (bundled) return bundled;
+
+  const customUri = getCustomAudioUri(language, profile, text);
+  return customUri ? { uri: customUri } : null;
+};
+
+/**
+ * Trigger background download of EN/MS/ZH offline voice packs for the currently
+ * selected child voice profile (silent no-op if already installed or offline).
+ */
+export const triggerVoicePackSync = () => {
+  const store = useAACStore.getState();
+  const profile = resolveVoice('Child').offlineProfile;
+  if (profile === 'pria' || profile === 'pria2' || profile === 'wanita' || profile === 'wanita2') {
+    void syncVoicePacksInBackground(profile as ChildVoiceProfile, store.language);
+  }
 };
 
 // Ensure cache directory exists and respect max size limit
@@ -276,18 +355,122 @@ const ensureCacheLimit = async () => {
 
 export const clearAudioCache = async (text: string, language: 'id' | 'en' | 'zh' | 'ms', role: string) => {
   const store = useAACStore.getState();
-  const { voiceId } = resolveVoice(role);
-  
+  const { voiceId, offlineProfile } = resolveVoice(role);
+
+  if (offlineProfile) {
+    await deleteCustomAudioFile(language, offlineProfile, text);
+  }
+
   const safeText = text.replace(/[^a-zA-Z0-9]/g, '_');
   const fileName = `fish_${language}_${voiceId}_${store.speechRate}_${safeText}.mp3`;
   const fileUri = CACHE_DIR + fileName;
-  
+
   const fileInfo = await FileSystem.getInfoAsync(fileUri);
   if (fileInfo.exists) {
     await FileSystem.deleteAsync(fileUri);
     await removeAudioMetadata(fileUri);
     console.log(`Deleted cached audio for: ${text}`);
   }
+};
+
+const fetchAndSaveVpsTts = async (
+  text: string,
+  language: 'id' | 'en' | 'zh' | 'ms',
+  profile: string,
+): Promise<string | null> => {
+  const cleaned = text.trim();
+  if (!cleaned || cleaned.length > 120 || !QRIS_API_SECRET) return null;
+
+  const rawBody = JSON.stringify({ text: cleaned, language, profile });
+  const sigHeaders = sensoriaSignatureHeaders(rawBody);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch(VPS_TTS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...sigHeaders,
+      },
+      body: rawBody,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`VPS TTS failed: ${response.status}`);
+    }
+
+    const blob = await response.blob();
+    const base64data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const comma = res.indexOf(',');
+        resolve(comma >= 0 ? res.slice(comma + 1) : res);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+
+    if (!base64data) return null;
+    return await saveCustomAudioBase64(language, profile, cleaned, base64data);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * Silently pre-fetch and permanently store ElevenLabs audio for a newly created
+ * or renamed custom card via the shared VPS TTS cache so first tap is 0ms.
+ */
+export const prefetchCustomAudio = async (
+  text: string,
+  language: 'id' | 'en' | 'zh' | 'ms',
+  role: string = 'Child',
+): Promise<void> => {
+  try {
+    if (resolveLocalAudio(text, language, role)) return;
+    const profile = resolveAudioProfile(role);
+    if (!profile) return;
+    await fetchAndSaveVpsTts(text, language, profile);
+  } catch {
+    // Non-fatal: will retry on tap or fall back to offline System TTS.
+  }
+};
+
+/**
+ * Greedy longest-match tokenizer (3-word -> 2-word -> 1-word) so multi-word
+ * sentences received by Parent devices (e.g. "Saya Mau Makan Es Krim") resolve
+ * cleanly to bundled/downloaded local clips without truncation or network lag.
+ */
+const splitSentenceToLocalAssets = (
+  text: string,
+  language: 'id' | 'en' | 'zh' | 'ms',
+  role: string,
+): any[] | null => {
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length <= 1) return null;
+
+  const matched: any[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    let hit: any = null;
+    let step = 1;
+    const maxSpan = Math.min(3, tokens.length - i);
+    for (let span = maxSpan; span >= 1; span--) {
+      const phrase = tokens.slice(i, i + span).join(' ');
+      const asset = resolveLocalAudio(phrase, language, role);
+      if (asset) {
+        hit = asset;
+        step = span;
+        break;
+      }
+    }
+    if (!hit) return null;
+    matched.push(hit);
+    i += step;
+  }
+  return matched.length > 0 ? matched : null;
 };
 
 export const playWordSequence = async (
@@ -303,20 +486,16 @@ export const playWordSequence = async (
   }
 
   // Option 1 (Full Offline Local-First): if every word in the sentence has a
-  // bundled local recording for the active voice profile, play them sequentially
-  // with 0 ms network latency and 100% consistent voice.
+  // bundled/downloaded/custom local recording for the active voice profile,
+  // play them sequentially with preloaded gapless transitions.
   const assets = cleaned.map((w) => resolveLocalAudio(w, language, role));
   if (assets.every(Boolean)) {
     const store = useAACStore.getState();
-    const mySeqId = ++activeSequenceId;
-    for (const asset of assets) {
-      const ok = await playClipAndWait(asset, store.volume, store.speechRate, mySeqId);
-      if (!ok || mySeqId !== activeSequenceId) break;
-    }
+    await playAssetsSequentially(assets, store.volume, store.speechRate);
     return;
   }
 
-  // Fallback for custom user cards or languages without bundled recordings.
+  // Fallback for uncached custom cards or voice packs not yet downloaded.
   await playTTS(cleaned.join(' '), language, role);
 };
 
@@ -324,9 +503,8 @@ export const playTTS = async (text: string, language: 'id' | 'en' | 'zh' | 'ms',
   const store = useAACStore.getState();
   const { speechRate } = store;
 
-  // STEP 1 — LOCAL ASSET (strict local-first architecture): play the bundled
-  // recording immediately when it exists for this language + gender + word key.
-  // NEVER bypass or replace this tier.
+  // STEP 1 — LOCAL ASSET (strict local-first architecture): play the bundled,
+  // downloaded voice pack, or permanent custom_audio recording immediately.
   const localAsset = resolveLocalAudio(text, language, role);
   if (localAsset) {
     try {
@@ -337,101 +515,42 @@ export const playTTS = async (text: string, language: 'id' | 'en' | 'zh' | 'ms',
     }
   }
 
-  // STEP 2 — TTS FALLBACK (only when no local asset exists): Fish Audio AI TTS,
-  // then offline System TTS with the explicit locale target.
-  const apiKey = process.env.EXPO_PUBLIC_FISH_AUDIO_API_KEY;
-  const { voiceId, isMale } = resolveVoice(role);
-
-  // Jika API key Fish Audio tersedia, coba fetch
-  if (apiKey) {
+  // STEP 1B — MULTI-WORD LOCAL SENTENCE (covers Parent incoming messages too):
+  // split into longest-matching local clips and play gaplessly without network.
+  const sentenceAssets = splitSentenceToLocalAssets(text, language, role);
+  if (sentenceAssets) {
     try {
-      await ensureCacheLimit();
-      const safeText = text.replace(/[^a-zA-Z0-9]/g, '_');
-      // Include speechRate in cache filename so different speeds trigger new downloads
-      const fileName = `fish_${language}_${voiceId}_${speechRate}_${safeText}.mp3`;
-      const fileUri = CACHE_DIR + fileName;
-
-        // Modify text to sound more relaxed/suprasegmental (adding conversational pauses)
-        const relaxedText = text.replace(/ /g, ', ');
-
-        // Cek Caching Lokal
-        const fileInfo = await FileSystem.getInfoAsync(fileUri);
-        
-        if (!fileInfo.exists) {
-          // Fetch dari Fish Audio REST API (POST request)
-          console.log('Fetching from Fish Audio API...');
-          
-          const response = await fetch('https://api.fish.audio/v1/tts', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${apiKey}`,
-              'Content-Type': 'application/json',
-              'model': 's2.1-pro-free'
-            },
-            body: JSON.stringify({
-              text: relaxedText,
-              reference_id: voiceId,
-              format: 'mp3',
-              latency: 'normal',
-              prosody: {
-                speed: speechRate,
-                volume: 0,
-                normalize_loudness: true
-              }
-            })
-          });
-          
-          if (!response.ok) {
-            throw new Error(`Fish Audio API failed: ${response.status} ${response.statusText}`);
-          }
-          
-          // Convert binary Blob to Base64 and save to Cache
-          const blob = await response.blob();
-          const reader = new FileReader();
-          reader.readAsDataURL(blob);
-          
-          await new Promise<void>((resolve, reject) => {
-            reader.onloadend = async () => {
-              try {
-                const base64data = (reader.result as string).split(',')[1];
-                await FileSystem.writeAsStringAsync(fileUri, base64data, { encoding: FileSystem.EncodingType.Base64 });
-                resolve();
-              } catch (err) {
-                reject(err);
-              }
-            };
-            reader.onerror = reject;
-          });
-          
-          // Record access and size in SQLite LRU cache metadata
-          const newFileInfo = await FileSystem.getInfoAsync(fileUri);
-          if (newFileInfo.exists && !newFileInfo.isDirectory) {
-            await recordAudioAccess(fileUri, newFileInfo.size || 0);
-          }
-        } else if (!fileInfo.isDirectory) {
-          // Existing file, just update access time
-          await recordAudioAccess(fileUri, fileInfo.size || 0);
-        }
-
-      // Play cached/downloaded file (volume applied at playback, not baked into the cached file)
-      await playWithManagedPlayer(fileUri, store.volume);
+      await playAssetsSequentially(sentenceAssets, store.volume, speechRate);
       return;
+    } catch (e) {
+      console.log('Local sentence playback failed, falling back to TTS:', e);
+    }
+  }
 
+  // STEP 2 — SHARED VPS ELEVENLABS TTS CACHE (for custom cards & free text):
+  // Fast hit (~30ms) if any user has ever requested the same word; persists
+  // permanently on device (`documentDirectory/custom_audio/`) for offline reuse.
+  const { isMale, offlineProfile } = resolveVoice(role);
+  if (offlineProfile && QRIS_API_SECRET) {
+    try {
+      const savedUri = await fetchAndSaveVpsTts(text, language, offlineProfile);
+      if (savedUri) {
+        await playWithManagedPlayer({ uri: savedUri }, store.volume, speechRate);
+        return;
+      }
     } catch (error) {
-      console.log('Fish Audio Error, fallback ke Offline TTS:', error);
-      logger.logError(error, { 
-        action: 'ai_voice_generation', 
-        role, 
-        text, 
+      console.log('VPS TTS Error, fallback ke Offline TTS:', error);
+      logger.logError(error, {
+        action: 'vps_tts_generation',
+        role,
+        text,
         language,
-        voiceId 
+        profile: offlineProfile,
       });
     }
   }
 
-  // 3. FALLBACK: Auditory Verbal Therapy (Offline System TTS)
-  // Manipulasi Pitch & Rate — language code is EXPLICITLY passed:
-  // id → id-ID, en → en-US, zh → zh-CN, ms → ms-MY.
+  // STEP 3 — OFFLINE SYSTEM TTS FALLBACK (when device is offline and clip not cached):
   let pitch = 1.0;
   if (role === 'Child') {
     pitch = isMale ? 1.4 : 1.7;

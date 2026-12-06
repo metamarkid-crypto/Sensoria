@@ -120,70 +120,22 @@ router.post('/', async (req, res, next) => {
       });
     }
 
-    const cached = getCached(parsed.cacheKey);
-    if (cached) {
-      res.setHeader('Content-Type', 'audio/mpeg');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.setHeader('X-Demo-TTS-Cache', 'HIT');
-      return res.status(200).send(cached);
-    }
-
-    const apiKey = process.env.FISH_AUDIO_API_KEY;
-    const voiceId = process.env.FISH_VOICE_GIRL_2;
-    if (!apiKey || !voiceId) {
-      return res.status(503).json({
-        error: 'TTS_NOT_CONFIGURED',
-        message: 'Layanan suara Fish Audio sedang tidak tersedia.',
-      });
-    }
-
-    const fishRes = await fetch('https://api.fish.audio/v1/tts', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        model: 's2.1-pro-free',
-      },
-      body: JSON.stringify({
-        text: parsed.relaxedText,
-        reference_id: voiceId,
-        format: 'mp3',
-        latency: 'normal',
-        prosody: {
-          speed: 0.95,
-          volume: 0,
-          normalize_loudness: true,
-        },
-      }),
-      signal: AbortSignal.timeout(15000),
+    const ttsCache = require('../ttsCache');
+    const { buffer, cacheStatus } = await ttsCache.synthesize({
+      text: parsed.cacheKey,
+      language: 'id',
+      profile: process.env.DEMO_TTS_PROFILE || 'wanita2',
     });
 
-    if (!fishRes.ok) {
-      return res.status(502).json({
-        error: 'FISH_AUDIO_UPSTREAM_ERROR',
-        message: `Gagal menghasilkan suara (${fishRes.status}).`,
-      });
-    }
-
-    const arrayBuf = await fishRes.arrayBuffer();
-    const mp3Buffer = Buffer.from(arrayBuf);
-    if (!mp3Buffer.length) {
-      return res.status(502).json({
-        error: 'FISH_AUDIO_EMPTY',
-        message: 'Respons audio kosong.',
-      });
-    }
-
-    setCached(parsed.cacheKey, mp3Buffer);
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.setHeader('X-Demo-TTS-Cache', 'MISS');
-    return res.status(200).send(mp3Buffer);
+    res.setHeader('X-Demo-TTS-Cache', cacheStatus);
+    return res.status(200).send(buffer);
   } catch (err) {
-    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-      return res.status(504).json({
-        error: 'FISH_AUDIO_TIMEOUT',
-        message: 'Permintaan suara melebihi batas waktu.',
+    if (err && err.status && err.status < 600) {
+      return res.status(err.status).json({
+        error: err.code || 'TTS_ERROR',
+        message: err.message,
       });
     }
     return next(err);

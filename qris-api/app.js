@@ -75,9 +75,14 @@ function buildApp(opts = {}) {
     windowMs: 60 * 1000,
     max: parseInt(process.env.QRIS_DEMO_TTS_MAX || '30', 10),
   });
+  const ttsRateLimit = makeIpRateLimit({
+    windowMs: 60 * 1000,
+    max: parseInt(process.env.QRIS_TTS_RATE_MAX || '40', 10),
+  });
   app.use('/api/qris-checkout', ipRateLimit);
   app.use('/api/qris-status', ipRateLimit);
   app.use('/api/checkout-session', ipRateLimit);
+  app.use('/api/tts', ttsRateLimit);
   app.use('/api/webhook/toyyibpay', ipRateLimit);
   app.use('/pay', webRateLimit);
 

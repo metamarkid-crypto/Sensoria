@@ -18,6 +18,8 @@ import { translate } from './src/i18n';
 import SplashGate from './src/components/SplashGate';
 import SettingsSyncBridge from './src/components/SettingsSyncBridge';
 import MessageAlertBridge from './src/components/MessageAlertBridge';
+import { triggerVoicePackSync } from './src/services/ai/audioManager';
+import { initVoicePackIndex } from './src/services/ai/voicePackManager';
 
 Sentry.init({
   dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
@@ -266,6 +268,30 @@ function ReferralBridge() {
   return null;
 }
 
+/**
+ * Automatically indexes locally installed voice packs on boot and silently
+ * downloads missing EN/MS/ZH voice packs for the active child voice profile
+ * in the background (and whenever voice/language changes or app resumes).
+ */
+function VoicePackSyncBridge() {
+  const selectedVoice = useAACStore((s) => s.selectedVoice);
+  const language = useAACStore((s) => s.language);
+  const childGender = useAACStore((s) => s.childProfile?.gender);
+
+  useEffect(() => {
+    void initVoicePackIndex().then(() => triggerVoicePackSync());
+  }, [selectedVoice, language, childGender]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') triggerVoicePackSync();
+    });
+    return () => sub.remove();
+  }, []);
+
+  return null;
+}
+
 function App() {
   return (
     <SafeAreaProvider>
@@ -278,6 +304,7 @@ function App() {
           Toast stays on top (toast must top everything). */}
       <EntitlementLifecycle />
       <ReferralBridge />
+      <VoicePackSyncBridge />
       {/* Settings mirror (parent ⇄ child): app-level so it keeps running while
           the child is inside Settings — the one place these values are edited. */}
       <SettingsSyncBridge />

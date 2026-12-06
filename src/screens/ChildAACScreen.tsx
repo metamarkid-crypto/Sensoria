@@ -16,7 +16,7 @@ import CalmModeModal from '../components/sensory/CalmModeModal';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
-import { playTTS, playWordSequence, clearAudioCache } from '../services/ai/audioManager';
+import { playTTS, playWordSequence, prefetchCustomAudio, clearAudioCache } from '../services/ai/audioManager';
 import { useAccessibleAction } from '../hooks/useAccessibleAction';
 import { useTapGuard } from '../hooks/useTapGuard';
 import { useTranslation, translate, type TranslationKey } from '../i18n';
@@ -695,6 +695,8 @@ export default function ChildAACScreen() {
     void syncCustomWordToCloud(newWord, deviceId).catch((e: any) => {
       logger.logError(e, { action: 'custom_words cloud sync failed', role: 'Child' });
     });
+    // Pre-fetch custom card audio from shared VPS cache immediately so first tap is 0ms.
+    void prefetchCustomAudio(label, activeLang, 'Child');
     const needsTranslation =
       aiOriginalRef.current === null || label !== aiOriginalRef.current;
     if (needsTranslation) {

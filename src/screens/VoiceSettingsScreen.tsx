@@ -90,8 +90,15 @@ export default function VoiceSettingsScreen() {
   };
 
   const handleTestVoice = () => {
-    if (language === 'id') {
-      void playWordSequence(['Halo', 'Saya', 'Senang'], 'id', 'Child');
+    const testWordsByLang: Record<'id' | 'en' | 'zh' | 'ms', string[]> = {
+      id: ['Halo', 'Saya', 'Senang'],
+      en: ['Hello', 'I', 'Happy'],
+      ms: ['Helo', 'Saya', 'Gembira'],
+      zh: ['你好', '我', '开心'],
+    };
+    const words = testWordsByLang[language];
+    if (words) {
+      void playWordSequence(words, language, 'Child');
       return;
     }
     playTTS(t('voice.testSentence'), language, 'Child');

@@ -179,8 +179,30 @@ async function checkoutSession(req, res, next) {
   }
 }
 
+const ttsCache = require('../ttsCache');
+
+async function mobileTts(req, res, next) {
+  try {
+    const { text, language = 'id', profile = 'wanita' } = req.body || {};
+    const { buffer, cacheStatus } = await ttsCache.synthesize({ text, language, profile });
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('X-TTS-Cache', cacheStatus);
+    return res.status(200).send(buffer);
+  } catch (err) {
+    if (err && err.status && err.status < 600) {
+      return res.status(err.status).json({
+        error: err.code || 'TTS_ERROR',
+        message: err.message,
+      });
+    }
+    return next(err);
+  }
+}
+
 router.post('/qris-checkout', qrisCheckout);
 router.post('/qris-status', qrisStatus);
 router.post('/checkout-session', checkoutSession);
+router.post('/tts', mobileTts);
 
 module.exports = { router, MAX_OPEN_ORDERS };
