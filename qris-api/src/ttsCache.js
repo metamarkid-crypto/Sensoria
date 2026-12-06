@@ -27,8 +27,8 @@ function resolveVoiceId(profile) {
     pria2: process.env.ELEVENLABS_VOICE_BOY_2 || 'P46G41dXCHfx0wyuMv9F',
     wanita: process.env.ELEVENLABS_VOICE_GIRL || 'MasnRW9wSmI9kn9Vz97A',
     wanita2: process.env.ELEVENLABS_VOICE_GIRL_2 || 'kwLP9gPrTpG7BXPSi5rf',
-    ayah: process.env.ELEVENLABS_VOICE_DAD || process.env.ELEVENLABS_VOICE_BOY || '6NkFlK6I1cH0S5yobLqM',
-    ibu: process.env.ELEVENLABS_VOICE_MOM || process.env.ELEVENLABS_VOICE_GIRL || 'MasnRW9wSmI9kn9Vz97A',
+    ayah: process.env.ELEVENLABS_VOICE_DAD || 'jPSzXZBfOw6mZGZ0xO0H',
+    ibu: process.env.ELEVENLABS_VOICE_MOM || 'dB7ReQAJCuI5XTh6Pska',
   };
   return map[profile] || null;
 }

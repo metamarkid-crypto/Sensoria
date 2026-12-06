@@ -856,10 +856,14 @@ export default function ChildAACScreen() {
       if (activeLang !== 'zh' && selectedWord.word_zh) await clearAudioCache(selectedWord.word_zh, 'zh', 'Child');
       if (activeLang !== 'ms' && selectedWord.word_ms) await clearAudioCache(selectedWord.word_ms, 'ms', 'Child');
       // Immediately clear any stale cache for the new label and request/play
-      // the fresh voice matching the renamed card (Fish Audio AI / offline TTS).
+      // the fresh voice matching the renamed card via the shared VPS TTS cache
+      // (saved permanently to custom_audio/ for instant offline reuse).
       await clearAudioCache(label, activeLang, 'Child');
       void playTTS(label, activeLang, 'Child');
       void enqueueTranslationJob(selectedWord.id, label, activeLang);
+    } else {
+      // Ensure audio is cached even if user re-confirmed a custom card name.
+      void prefetchCustomAudio(label, activeLang, 'Child');
     }
   };
 

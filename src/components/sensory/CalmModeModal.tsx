@@ -81,14 +81,20 @@ export default function CalmModeModal({
       if (!soundEnabledRef.current) return;
       const clip = getCalmVoiceClip(language, cue);
       if (!clip) return;
-      stopVoicePlayer();
       try {
-        const player = createAudioPlayer(clip);
-        player.volume = volume;
-        voicePlayerRef.current = player;
-        player.play();
+        if (voicePlayerRef.current) {
+          voicePlayerRef.current.pause();
+          voicePlayerRef.current.replace(clip);
+          voicePlayerRef.current.volume = volume;
+          voicePlayerRef.current.play();
+        } else {
+          const player = createAudioPlayer(clip);
+          player.volume = volume;
+          voicePlayerRef.current = player;
+          player.play();
+        }
       } catch {
-        /* non-fatal audio error */
+        stopVoicePlayer();
       }
     },
     [language, stopVoicePlayer],

@@ -58,83 +58,170 @@ const VOICE_PRESETS: Record<string, { referenceId: string; isMale: boolean; offl
   'id-male-2': { referenceId: process.env.EXPO_PUBLIC_VOICE_BOY_2 as string, isMale: true, offlineProfile: 'pria2' },
 };
 
-const MALE_ROLE_KEYWORDS = ['ayah', 'papa', 'papi', 'abi', 'bapak', 'kakek', 'paman', 'om'];
+const MALE_ROLE_KEYWORDS = [
+  'ayah', 'papa', 'papi', 'abi', 'bapak', 'kakek', 'paman', 'om',
+  'dad', 'daddy', 'father',
+];
 
-// Keep a single module-scoped player reference + sequence counter so rapid
-// consecutive taps cleanly replace the previous clip or cancel a running sequence.
-let activePlayer: ReturnType<typeof createAudioPlayer> | null = null;
-let preloadedPlayer: ReturnType<typeof createAudioPlayer> | null = null;
+// Case-insensitive mirror of localAudioMap built once on module load so
+// casing differences (e.g. "Tunggu sebentar" vs "Tunggu Sebentar.mp3") never
+// miss a bundled offline recording.
+const localAudioMapLower: Record<string, any> = {};
+for (const [k, v] of Object.entries(localAudioMap)) {
+  localAudioMapLower[k.toLowerCase()] = v;
+}
+
+const lookupBundledAudio = (key: string): any | null =>
+  localAudioMap[key] ?? localAudioMapLower[key.toLowerCase()] ?? null;
+
+// Single persistent native ExoPlayer/AVPlayer instance reused across ALL card
+// taps and multi-word "Bicara" sequences via `player.replace(source)`.
+// Creating a new AudioPlayer on every tap exhausts Android's AudioFlinger /
+// MediaCodec track pool (~16-32 tracks) after rapid speech, causing total
+// audio silence until native GC catches up. Reusing ONE player eliminates
+// track exhaustion completely.
+let sharedPlayer: ReturnType<typeof createAudioPlayer> | null = null;
+let activeStatusSub: { remove: () => void } | null = null;
+let lastPlaybackRate = 1;
+let lastLoadedSource: any = null;
 let activeSequenceId = 0;
 
-const safeRelease = (p: ReturnType<typeof createAudioPlayer> | null) => {
-  if (!p) return;
-  try {
-    p.pause();
-    p.remove();
-  } catch {
-    /* already released */
+const clearStatusListener = () => {
+  if (activeStatusSub) {
+    try {
+      activeStatusSub.remove();
+    } catch {
+      /* ignore */
+    }
+    activeStatusSub = null;
   }
 };
 
-const releaseActivePlayer = () => {
-  safeRelease(activePlayer);
-  activePlayer = null;
-  safeRelease(preloadedPlayer);
-  preloadedPlayer = null;
+const disposeSharedPlayer = () => {
+  clearStatusListener();
+  if (!sharedPlayer) return;
+  try {
+    sharedPlayer.pause();
+    sharedPlayer.remove();
+  } catch {
+    /* already released */
+  }
+  sharedPlayer = null;
+  lastLoadedSource = null;
+  lastPlaybackRate = 1;
 };
 
-const configurePlayer = (
+const configureSharedPlayer = (
   player: ReturnType<typeof createAudioPlayer>,
   volume: number,
   rate?: number,
 ) => {
   player.volume = volume;
-  if (rate && rate !== 1 && typeof player.setPlaybackRate === 'function') {
+  const targetRate = rate && rate > 0 ? rate : 1;
+  if (targetRate !== lastPlaybackRate && typeof player.setPlaybackRate === 'function') {
     try {
-      player.setPlaybackRate(rate);
+      player.setPlaybackRate(targetRate);
+      lastPlaybackRate = targetRate;
     } catch {
       /* ignore unsupported rate */
     }
   }
 };
 
-const playWithManagedPlayer = async (source: any, volume: number, rate?: number) => {
-  activeSequenceId += 1;
-  await ensurePlaybackAudioMode();
-  releaseActivePlayer();
-  const player = createAudioPlayer(source);
-  activePlayer = player;
-  configurePlayer(player, volume, rate);
-  player.play();
+const isSameSource = (a: any, b: any): boolean => {
+  if (a === b) return true;
+  if (a && b && typeof a === 'object' && typeof b === 'object' && a.uri && b.uri) {
+    return a.uri === b.uri;
+  }
+  return false;
 };
 
-const waitPlayerFinish = (
+const prepareSharedPlayer = (
+  source: any,
+  volume: number,
+  rate?: number,
+): ReturnType<typeof createAudioPlayer> => {
+  clearStatusListener();
+  if (!sharedPlayer) {
+    sharedPlayer = createAudioPlayer(source);
+    lastPlaybackRate = 1;
+    lastLoadedSource = source;
+    configureSharedPlayer(sharedPlayer, volume, rate);
+    return sharedPlayer;
+  }
+
+  try {
+    sharedPlayer.pause();
+    if (isSameSource(source, lastLoadedSource)) {
+      void sharedPlayer.seekTo(0).catch(() => {});
+    } else {
+      sharedPlayer.replace(source);
+      lastLoadedSource = source;
+    }
+    configureSharedPlayer(sharedPlayer, volume, rate);
+    return sharedPlayer;
+  } catch {
+    // Player invalidated (e.g. OS audio server reset): recreate once cleanly.
+    disposeSharedPlayer();
+    sharedPlayer = createAudioPlayer(source);
+    lastPlaybackRate = 1;
+    lastLoadedSource = source;
+    configureSharedPlayer(sharedPlayer, volume, rate);
+    return sharedPlayer;
+  }
+};
+
+const playWithManagedPlayer = async (source: any, volume: number, rate?: number) => {
+  const seqId = ++activeSequenceId;
+  try {
+    void Speech.stop();
+  } catch {
+    /* ignore */
+  }
+  await ensurePlaybackAudioMode();
+  if (seqId !== activeSequenceId) return;
+
+  try {
+    const player = prepareSharedPlayer(source, volume, rate);
+    player.play();
+  } catch {
+    // One-shot recovery if native play() threw on a stale player instance.
+    disposeSharedPlayer();
+    const player = prepareSharedPlayer(source, volume, rate);
+    player.play();
+  }
+};
+
+const waitSharedPlayerFinish = (
   player: ReturnType<typeof createAudioPlayer>,
   seqId: number,
 ): Promise<boolean> => {
   return new Promise<boolean>((resolve) => {
     let settled = false;
-    let sub: { remove: () => void } | null = null;
+    let hasStarted = false;
+    const startedAt = Date.now();
+
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try {
-        sub?.remove();
-      } catch {
-        /* ignore */
-      }
+      clearStatusListener();
       resolve(ok);
     };
 
-    const timer = setTimeout(() => finish(seqId === activeSequenceId), 3500);
+    const timer = setTimeout(() => finish(seqId === activeSequenceId), 4000);
     try {
-      sub = player.addListener('playbackStatusUpdate', (status: any) => {
+      activeStatusSub = player.addListener('playbackStatusUpdate', (status: any) => {
         if (seqId !== activeSequenceId) {
           finish(false);
           return;
         }
-        if (status?.didJustFinish) {
+        if (status?.playing || (typeof status?.currentTime === 'number' && status.currentTime > 0.02)) {
+          hasStarted = true;
+        }
+        // Guard against a stale `didJustFinish: true` emitted right after
+        // `replace(source)` before the new clip has started playing.
+        if (status?.didJustFinish && (hasStarted || Date.now() - startedAt > 120)) {
           finish(true);
         }
       });
@@ -152,48 +239,26 @@ const waitPlayerFinish = (
 
 const playAssetsSequentially = async (assets: any[], volume: number, rate: number) => {
   const seqId = ++activeSequenceId;
+  try {
+    void Speech.stop();
+  } catch {
+    /* ignore */
+  }
   await ensurePlaybackAudioMode();
   if (seqId !== activeSequenceId) return;
 
-  releaseActivePlayer();
-
-  let current = createAudioPlayer(assets[0]);
-  configurePlayer(current, volume, rate);
-  activePlayer = current;
-
   for (let i = 0; i < assets.length; i++) {
-    if (seqId !== activeSequenceId) {
-      releaseActivePlayer();
+    if (seqId !== activeSequenceId) return;
+
+    let player: ReturnType<typeof createAudioPlayer>;
+    try {
+      player = prepareSharedPlayer(assets[i], volume, rate);
+    } catch {
       return;
     }
 
-    // Preload the next clip while the current clip plays so transition is < 15ms.
-    let next: ReturnType<typeof createAudioPlayer> | null = null;
-    if (i + 1 < assets.length) {
-      try {
-        next = createAudioPlayer(assets[i + 1]);
-        configurePlayer(next, volume, rate);
-        preloadedPlayer = next;
-      } catch {
-        next = null;
-      }
-    }
-
-    const ok = await waitPlayerFinish(current, seqId);
-    safeRelease(current);
-    if (activePlayer === current) activePlayer = null;
-
-    if (!ok || seqId !== activeSequenceId) {
-      safeRelease(next);
-      if (preloadedPlayer === next) preloadedPlayer = null;
-      return;
-    }
-
-    if (next) {
-      current = next;
-      activePlayer = current;
-      if (preloadedPlayer === next) preloadedPlayer = null;
-    }
+    const ok = await waitSharedPlayerFinish(player, seqId);
+    if (!ok || seqId !== activeSequenceId) return;
   }
 };
 
@@ -245,17 +310,17 @@ const resolveVoice = (role: string): {
 
 // Map the speaking role (and the child's gender for Child speech) to the
 // pre-recorded asset profile folder: ayah / ibu / pria / wanita, or null
-// when the offline tier must be skipped (Child + preset 2 selected).
+// when the offline tier must be skipped.
 const resolveAudioProfile = (role: string): string | null =>
   resolveVoice(role).offlineProfile;
 
 // STEP 1 — Local Asset Check: resolve a bundled pre-recorded voice file for
-// the active language (id | en | zh), gender/profile and word key. The map is
-// generated by scripts/sync-audio.js with keys:
-//   "{word}_{profile}_{lang}" (language-aware layout) →
-//   "{word}_{profile}"        (legacy flat layout, Indonesian recordings) →
+// the active language (id | en | zh | ms), gender/profile and word key.
+// Keys generated by scripts/sync-audio.js:
+//   "{word}_{profile}_{lang}" (language-aware layout) ->
+//   "{word}_{profile}"        (legacy flat layout, Indonesian recordings) ->
 //   "{word}"                  (manual entries)
-// Returns null when no local asset exists → caller must fall back to TTS.
+// Returns null when no local asset exists -> caller falls back to VPS TTS / System TTS.
 const resolveLocalAudio = (
   text: string,
   language: 'id' | 'en' | 'zh' | 'ms',
@@ -263,27 +328,36 @@ const resolveLocalAudio = (
 ): any | null => {
   const profile = resolveAudioProfile(role);
   if (!profile) return null;
+  const cleaned = text.trim();
+  if (!cleaned) return null;
 
   // For EN / MS / ZH, prefer the permanently downloaded ElevenLabs voice pack,
-  // then permanently saved custom card audio.
+  // then permanently saved custom card audio, then bundled quick replies.
   if (language !== 'id') {
-    const downloadedUri = getDownloadedVoiceUri(language, profile, text);
+    const downloadedUri = getDownloadedVoiceUri(language, profile, cleaned);
     if (downloadedUri) return { uri: downloadedUri };
-    const customUri = getCustomAudioUri(language, profile, text);
+    const customUri = getCustomAudioUri(language, profile, cleaned);
     if (customUri) return { uri: customUri };
-    return localAudioMap[`${text}_${profile}_${language}`] ?? null;
+    const bundledLang = lookupBundledAudio(`${cleaned}_${profile}_${language}`);
+    if (bundledLang) return bundledLang;
+    // Malay shares identical Parent quick replies ("Oke", "Ya", "Tidak", "Tunggu sebentar") with Indonesian.
+    if (language === 'ms' && (profile === 'ayah' || profile === 'ibu')) {
+      const sharedParent = lookupBundledAudio(`${cleaned}_${profile}`);
+      if (sharedParent) return sharedParent;
+    }
+    return null;
   }
 
   // Indonesian (`id`) is bundled directly inside the app via audioMap.ts,
-  // with permanent custom_audio fallback for user-added cards.
+  // with permanent custom_audio fallback for user-added cards & parent replies.
   const bundled =
-    localAudioMap[`${text}_${profile}_${language}`] ??
-    localAudioMap[`${text}_${profile}`] ??
-    localAudioMap[text] ??
+    lookupBundledAudio(`${cleaned}_${profile}_${language}`) ??
+    lookupBundledAudio(`${cleaned}_${profile}`) ??
+    lookupBundledAudio(cleaned) ??
     null;
   if (bundled) return bundled;
 
-  const customUri = getCustomAudioUri(language, profile, text);
+  const customUri = getCustomAudioUri(language, profile, cleaned);
   return customUri ? { uri: customUri } : null;
 };
 
