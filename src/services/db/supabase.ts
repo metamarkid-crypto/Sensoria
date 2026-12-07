@@ -15,6 +15,7 @@ import {
 import {
   uploadCustomCardImage,
   deleteRemoteCustomCardImage,
+  persistLocalCardImage,
 } from '../media/customCardMedia';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
@@ -460,6 +461,62 @@ export const deleteCustomWordFromCloud = async (
     // Outbox unavailable — the delete replay above is still correct ordering-
     // wise for the common case; never fail the user action over this.
   }
+};
+
+let legacyMigrationInFlight = false;
+
+/**
+ * Silent, idempotent background migration for custom cards created BEFORE the
+ * VPS image sync update. For any local `isCustom` card missing in Supabase or
+ * still storing a local `file://` path in `custom_words.image_url`:
+ *   1. Compresses & persists the photo to 512px JPEG (~20-55 KB).
+ *   2. Uploads to VPS HTTPS storage & updates `custom_words`.
+ *   3. Updates local SQLite `imageUrl` via callback & notifies the Parent device.
+ * Completely offline-safe (no-op when unreachable; resumes next launch).
+ */
+export const migrateLegacyCustomCardsToCloud = async (
+  childDeviceId: string | null,
+  localCustomWords: AACWord[],
+  onLocalImageUpdated?: (wordId: string, permanentUri: string) => Promise<void>,
+): Promise<number> => {
+  if (!isSupabaseConfigured || !childDeviceId || localCustomWords.length === 0) return 0;
+  if (legacyMigrationInFlight) return 0;
+  legacyMigrationInFlight = true;
+  let migrated = 0;
+  try {
+    const remoteRows = await fetchCloudCustomWords(childDeviceId);
+    if (remoteRows === null) return 0; // offline — retry next session
+
+    const remoteById = new Map(remoteRows.map((r) => [r.id, r]));
+
+    for (const w of localCustomWords) {
+      if (!w.isCustom) continue;
+      const remote = remoteById.get(w.id);
+      const remoteHasHttps = Boolean(remote?.imageUrl && /^https?:\/\//i.test(remote.imageUrl));
+      if (remote && remoteHasHttps) continue; // already migrated
+
+      let nextUri = w.imageUrl || '';
+      if (nextUri.startsWith('file://')) {
+        const compressedUri = await persistLocalCardImage(nextUri, w.id);
+        if (compressedUri && compressedUri !== nextUri) {
+          nextUri = compressedUri;
+          if (onLocalImageUpdated) {
+            await onLocalImageUpdated(w.id, nextUri);
+          }
+        }
+      }
+
+      await syncCustomWordToCloud({ ...w, imageUrl: nextUri }, childDeviceId);
+      migrated += 1;
+      // Gentle pacing so UI & network stay smooth even with dozens of old cards.
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  } catch {
+    /* non-fatal — resumes next session */
+  } finally {
+    legacyMigrationInFlight = false;
+  }
+  return migrated;
 };
 
 /**

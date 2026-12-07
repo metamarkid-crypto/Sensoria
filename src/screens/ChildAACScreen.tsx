@@ -23,7 +23,7 @@ import { useAccessibleAction } from '../hooks/useAccessibleAction';
 import { useTapGuard } from '../hooks/useTapGuard';
 import { useSettingsSync } from '../hooks/useSettingsSync';
 import { useTranslation, translate, type TranslationKey } from '../i18n';
-import { supabase, sendAACMessage, subscribeToAACMessages, syncCustomWordToCloud, deleteCustomWordFromCloud, fetchCloudCustomWords, subscribeToCustomWordsChanges } from '../services/db/supabase';
+import { supabase, sendAACMessage, subscribeToAACMessages, syncCustomWordToCloud, deleteCustomWordFromCloud, fetchCloudCustomWords, subscribeToCustomWordsChanges, flushCloudOps, migrateLegacyCustomCardsToCloud } from '../services/db/supabase';
 import { cacheRemoteCardImage, persistLocalCardImage } from '../services/media/customCardMedia';
 import { getVisualReplyImage, resolveVisualReply } from '../assets/replyAssets';
 import { buildChildProfileFromRow } from '../utils/childProfileHelpers';
@@ -510,6 +510,33 @@ export default function ChildAACScreen() {
       void syncRemoteCustomCards();
     });
   }, [deviceId, syncRemoteCustomCards]);
+
+  const legacyMigratedRef = useRef(false);
+  useEffect(() => {
+    if (!deviceId || legacyMigratedRef.current) return;
+    const timer = setTimeout(() => {
+      if (legacyMigratedRef.current) return;
+      legacyMigratedRef.current = true;
+      void (async () => {
+        await flushCloudOps();
+        const all = await getAllWords();
+        const customOnly = all.filter((w) => w.isCustom);
+        if (customOnly.length === 0) return;
+        const count = await migrateLegacyCustomCardsToCloud(
+          deviceId,
+          customOnly,
+          async (wordId, permanentUri) => {
+            await updateWord(wordId, { imageUrl: permanentUri });
+          },
+        );
+        if (count > 0) {
+          const refreshed = await getAllWords();
+          setWords(refreshed);
+        }
+      })();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [deviceId]);
 
   const loadDatabase = async () => {
     setLoading(true);
