@@ -79,6 +79,10 @@ function buildApp(opts = {}) {
     windowMs: 60 * 1000,
     max: parseInt(process.env.QRIS_TTS_RATE_MAX || '40', 10),
   });
+  const visionRateLimit = opts.visionRateLimit || makeIpRateLimit({
+    windowMs: 60 * 1000,
+    max: parseInt(process.env.QRIS_VISION_RATE_MAX || '20', 10),
+  });
   app.use('/api/qris-checkout', ipRateLimit);
   app.use('/api/qris-status', ipRateLimit);
   app.use('/api/checkout-session', ipRateLimit);
@@ -86,7 +90,7 @@ function buildApp(opts = {}) {
   app.use('/api/webhook/toyyibpay', ipRateLimit);
   app.use('/pay', webRateLimit);
 
-  // -- public demo Fish Audio TTS (CORS + IP rate limited + whitelisted) -----
+  // -- public demo ElevenLabs TTS (CORS + IP rate limited + whitelisted) -----
   app.use(
     '/api/public/demo-tts',
     demoTtsRateLimit,
@@ -104,6 +108,15 @@ function buildApp(opts = {}) {
 
   // -- browser checkout (signed checkout token) ------------------------------
   app.use('/', webRoutes.router);
+
+  // -- mobile AI Vision Auto-Tag (HMAC + 6MB payload limit for camera JPEGs) -
+  app.post(
+    '/api/ai/tag-image',
+    visionRateLimit,
+    express.raw({ type: 'application/json', limit: '6mb' }),
+    hmacVerify(opts.hmac || { secretEnv: 'QRIS_API_SECRET' }),
+    mobileRoutes.mobileVisionTag,
+  );
 
   // -- mobile API (HMAC with QRIS_API_SECRET) --------------------------------
   app.use(

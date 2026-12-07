@@ -422,13 +422,13 @@
   <div class="section-head">
    <span class="kicker">Demo Interaktif Mode Anak</span>
    <h2>Coba Papan Komunikasi AAC Sensoria Langsung di Sini</h2>
-   <p class="lead">Rasakan tampilan asli <strong>Mode Anak</strong> di aplikasi Android Sensoria lengkap dengan kartu karakter perempuan dan suara natural AI <strong>Perempuan 2</strong>.</p>
+   <p class="lead">Rasakan tampilan asli <strong>Mode Anak</strong> di aplikasi Android Sensoria lengkap dengan kartu ilustrasi ceria dan <strong>suara anak yang lembut &amp; natural</strong>.</p>
   </div>
   <div class="demo-layout">
    <div class="demo-info">
-    <span class="demo-info-badge">🎙️ Suara Asli Perempuan 2 · Fish Audio AI</span>
+    <span class="demo-info-badge">🎙️ Suara Anak Natural — Jernih &amp; Ramah Didengar</span>
     <h3>Susun kalimat dalam 3 ketukan, lalu dengarkan suara anak yang natural</h3>
-    <p>Ketuk kartu ilustrasi di layar ponsel untuk menyusun kalimat, lalu tekan tombol <strong>🔊 Bicara</strong> untuk membacakan kalimat utuh menggunakan suara AI natural yang sama persis dengan aplikasi Android Sensoria.</p>
+    <p>Ketuk kartu ilustrasi di layar ponsel untuk menyusun kalimat, lalu tekan tombol <strong>🔊 Bicara</strong> untuk mendengar kalimat dibacakan dengan suara anak yang jernih, sama persis seperti di aplikasi Android Sensoria.</p>
     <div>
      <div style="font-size:12.5px;font-weight:900;color:#60738e;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Coba contoh kalimat cepat:</div>
      <div class="demo-presets">
@@ -439,8 +439,8 @@
      </div>
     </div>
     <div class="demo-tips">
-     <div class="demo-tip"><span>👧</span><div><strong>Kartu Karakter Perempuan:</strong> Ilustrasi ramah sensorik yang konsisten seperti di Mode Anak Android Sensoria.</div></div>
-     <div class="demo-tip"><span>🔊</span><div><strong>Ketuk Kartu &amp; Bicara:</strong> Setiap kartu langsung bersuara, dan tombol <strong>Bicara</strong> merangkai intonasi kalimat utuh lewat Fish Audio.</div></div>
+     <div class="demo-tip"><span>👧</span><div><strong>Kartu Karakter Anak:</strong> Ilustrasi ramah sensorik yang konsisten seperti di Mode Anak Android Sensoria.</div></div>
+     <div class="demo-tip"><span>🔊</span><div><strong>Ketuk Kartu &amp; Bicara:</strong> Setiap kartu langsung bersuara jernih, dan tombol <strong>Bicara</strong> merangkai kalimat utuh dengan intonasi alami.</div></div>
      <div class="demo-tip"><span>📂</span><div><strong>Kategori Motor Planning:</strong> Coba tab kategori di bagian bawah layar (<em>Semua, Orang, Aksi, Perasaan, Sosial</em>).</div></div>
     </div>
    </div>
@@ -818,7 +818,7 @@
     const cacheKey = fullText.toLowerCase();
 
     if (ttsBlobCache.has(cacheKey)) {
-      setStatus('🔊 Fish Audio (Perempuan 2): "' + fullText + '"');
+      setStatus('🔊 Membacakan: "' + fullText + '"');
       playUrl(ttsBlobCache.get(cacheKey));
       return;
     }
@@ -827,7 +827,7 @@
     speakBtn.disabled = true;
     const prevLabel = speakBtn.textContent;
     speakBtn.textContent = '⏳ Memproses…';
-    setStatus('🎙️ Meminta suara natural Perempuan 2 dari Fish Audio…');
+    setStatus('🎙️ Menyiapkan suara anak yang jernih…');
 
     try {
       const res = await fetch(FISH_DEMO_ENDPOINT, {
@@ -839,10 +839,10 @@
       const blob = await res.blob();
       const blobUrl = URL.createObjectURL(blob);
       ttsBlobCache.set(cacheKey, blobUrl);
-      setStatus('🔊 Fish Audio (Perempuan 2): "' + fullText + '"');
+      setStatus('🔊 Membacakan: "' + fullText + '"');
       await playUrl(blobUrl);
     } catch (_) {
-      setStatus('🔊 Membacakan "' + fullText + '" (mode suara cadangan browser)');
+      setStatus('🔊 Membacakan "' + fullText + '" (suara perangkat)');
       fallbackWebSpeech(fullText);
     } finally {
       isFetchingTts = false;
@@ -863,7 +863,7 @@
       sentence.push(item);
       renderStrip();
       playCardClip(item);
-      setStatus('Ditambahkan: "' + item.word + '" · Tekan 🔊 Bicara untuk suara kalimat utuh Fish Audio.');
+      setStatus('Ditambahkan: "' + item.word + '" · Tekan 🔊 Bicara untuk mendengarkan kalimat utuh.');
     });
   });
 

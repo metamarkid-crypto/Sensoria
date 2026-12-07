@@ -1,6 +1,6 @@
 {
   "name": "sensoria",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",

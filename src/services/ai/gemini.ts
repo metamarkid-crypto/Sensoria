@@ -1,6 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
 import { logger } from '../../utils/logger';
 import * as FileSystem from 'expo-file-system/legacy';
+import { sensoriaSignatureHeaders, QRIS_API_SECRET } from '../db/hmac';
+
+const VPS_VISION_URL = `${(process.env.EXPO_PUBLIC_QRIS_API_URL || 'https://api.aacsensoria.id').replace(/\/$/, '')}/api/ai/tag-image`;
 
 const apiKeys = [
   process.env.EXPO_PUBLIC_GEMINI_API_KEY,
@@ -18,8 +21,8 @@ const getActiveClient = (): GoogleGenAI => {
 };
 
 /**
- * Wrapper for Gemini API calls. If an API key is exhausted (ResourceExhausted),
- * it automatically rotates to the next available API key and retries.
+ * Wrapper for Gemini API calls (fallback path when VPS proxy is unavailable).
+ * Rotates to the next available key on 429, 403, or 400 API_KEY_INVALID.
  */
 const executeWithFallback = async <T>(
   operation: (ai: GoogleGenAI) => Promise<T>,
@@ -35,19 +38,24 @@ const executeWithFallback = async <T>(
   while (attempts < retries) {
     try {
       const ai = getActiveClient();
-      return await operation(ai); // If successful, return the result
+      return await operation(ai);
     } catch (error: any) {
       lastError = error;
       const status = error?.status || error?.response?.status;
-      
-      // Typical error statuses for limits: 429 (Rate Limit), 403 (Quota/Forbidden)
-      if (status === 429 || status === 403 || error?.message?.includes('429') || error?.message?.includes('403')) {
-        console.warn(`[Gemini API] Key ${currentKeyIndex + 1}/${apiKeys.length} failed or hit limit. Rotating key...`);
-        // Rotate to the next key
+      const msg = String(error?.message || '');
+      const isRotatable =
+        status === 429 ||
+        status === 403 ||
+        msg.includes('429') ||
+        msg.includes('403') ||
+        msg.includes('API_KEY_INVALID') ||
+        msg.includes('API key not valid');
+
+      if (isRotatable) {
+        console.warn(`[Gemini API] Key ${currentKeyIndex + 1}/${apiKeys.length} failed. Rotating key...`);
         currentKeyIndex = (currentKeyIndex + 1) % apiKeys.length;
         attempts++;
       } else {
-        // If it's a structural error (e.g., bad request 400), don't retry, just throw
         console.error('[Gemini API] Non-retryable error encountered:', error);
         throw error;
       }
@@ -103,10 +111,62 @@ const NO_CONFIDENCE_TAG: ImageTagResult = { id: 'Benda', en: 'Thing', zh: '东�
 export const isNoConfidenceTag = (t: ImageTagResult): boolean =>
   t.id === 'Benda' && t.en === 'Thing' && t.zh === '东西' && t.ms === 'Barang';
 
+const normalizeTagPayload = (result: any): ImageTagResult => {
+  if (result && typeof result.id === 'string' && result.id.trim() && typeof result.zh === 'string' && result.zh.trim()) {
+    return {
+      id: result.id.trim(),
+      en: (typeof result.en === 'string' && result.en.trim()) || result.id.trim(),
+      zh: result.zh.trim(),
+      ms: (typeof result.ms === 'string' && result.ms.trim()) || result.id.trim(),
+      category: VALID_TAG_CATEGORIES.includes(result.category)
+        ? (result.category as ImageTagCategory)
+        : 'noun',
+    };
+  }
+  return NO_CONFIDENCE_TAG;
+};
+
+const tagViaVpsProxy = async (base64Data: string): Promise<ImageTagResult | null> => {
+  if (!QRIS_API_SECRET) return null;
+  const rawBody = JSON.stringify({ imageBase64: base64Data, mimeType: 'image/jpeg' });
+  const sigHeaders = sensoriaSignatureHeaders(rawBody);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const res = await fetch(VPS_VISION_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...sigHeaders,
+      },
+      body: rawBody,
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return normalizeTagPayload(json);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const tagImageWithBilingualNames = async (imageUri: string): Promise<ImageTagResult> => {
   const base64Data = await FileSystem.readAsStringAsync(imageUri, {
     encoding: FileSystem.EncodingType.Base64,
   });
+
+  // Primary: HMAC-signed VPS proxy (keeps Gemini API keys server-side and rotatable without APK rebuilds).
+  const proxied = await tagViaVpsProxy(base64Data);
+  if (proxied && !isNoConfidenceTag(proxied)) {
+    return proxied;
+  }
+
+  // Fallback: local dev / backup key if configured in environment.
+  if (apiKeys.length === 0) {
+    return proxied || NO_CONFIDENCE_TAG;
+  }
 
   return executeWithFallback(async (ai) => {
     const response = await ai.models.generateContent({
@@ -130,22 +190,15 @@ export const tagImageWithBilingualNames = async (imageUri: string): Promise<Imag
     });
 
     try {
-      const result = JSON.parse(response.text || '{}');
-      if (result.id && result.zh) {
-        return {
-          id: result.id,
-          en: result.en || result.id,
-          zh: result.zh,
-          ms: result.ms || result.id,
-          category: VALID_TAG_CATEGORIES.includes(result.category)
-            ? (result.category as ImageTagCategory)
-            : 'noun',
-        };
-      }
-      return NO_CONFIDENCE_TAG;
+      const cleaned = String(response.text || '')
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      return normalizeTagPayload(JSON.parse(cleaned || '{}'));
     } catch (error) {
       console.error('Error parsing Gemini Vision response', error);
-      logger.logError(error, { 
+      logger.logError(error, {
         action: 'ai_image_tagging',
       });
       return NO_CONFIDENCE_TAG;

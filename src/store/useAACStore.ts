@@ -371,7 +371,31 @@ export const useAACStore = create<AACState>()(
       
       setHasSeenOnboarding: (status) => set({ hasSeenOnboarding: status }),
       setRole: (role) => set({ role }),
-      setLanguage: (language) => set({ language }),
+      setLanguage: (language) => set((state) => {
+        const defaultsByLang: Record<'id' | 'en' | 'zh' | 'ms', string[]> = {
+          id: ['Mama di sini', 'Tunggu sebentar ya', 'Makan dulu yuk'],
+          en: ['Mom is here', 'Wait a moment', "Let's eat first"],
+          ms: ['Mama di sini', 'Tunggu sekejap ya', 'Makan dulu jom'],
+          zh: ['妈妈在这里', '等一下哦', '先吃饭吧'],
+        };
+        const allDefaultSets = Object.values(defaultsByLang);
+        const targetDefaults = defaultsByLang[language] || defaultsByLang.id;
+        // Translate any built-in default quick replies to the newly selected
+        // language while preserving every custom quick reply added by the parent.
+        const updatedReplies = state.customQuickReplies.map((reply) => {
+          for (const setArr of allDefaultSets) {
+            const idx = setArr.indexOf(reply);
+            if (idx !== -1 && targetDefaults[idx]) {
+              return targetDefaults[idx];
+            }
+          }
+          return reply;
+        });
+        return {
+          language,
+          customQuickReplies: Array.from(new Set(updatedReplies)),
+        };
+      }),
       setChildProfile: (childProfile) => set({ childProfile }),
       setDeviceId: (deviceId) => set({ deviceId }),
       setPairingCode: (pairingCode) => set({ pairingCode }),

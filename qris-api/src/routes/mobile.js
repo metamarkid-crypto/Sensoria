@@ -200,9 +200,27 @@ async function mobileTts(req, res, next) {
   }
 }
 
+const visionTag = require('../visionTag');
+
+async function mobileVisionTag(req, res, next) {
+  try {
+    const { imageBase64, mimeType = 'image/jpeg' } = req.body || {};
+    const result = await visionTag.tagImage({ imageBase64, mimeType });
+    return res.status(200).json(result);
+  } catch (err) {
+    if (err && err.status && err.status < 600) {
+      return res.status(err.status).json({
+        error: err.code || 'VISION_ERROR',
+        message: err.message,
+      });
+    }
+    return next(err);
+  }
+}
+
 router.post('/qris-checkout', qrisCheckout);
 router.post('/qris-status', qrisStatus);
 router.post('/checkout-session', checkoutSession);
 router.post('/tts', mobileTts);
 
-module.exports = { router, MAX_OPEN_ORDERS };
+module.exports = { router, mobileVisionTag, MAX_OPEN_ORDERS };
