@@ -258,6 +258,7 @@ export const ms: Record<TranslationKey, string> = {
   'voice.male2': 'Lelaki 2 (Tegas)',
   'voice.speechRate': 'Kelajuan Pertuturan',
   'voice.slow': 'Perlahan',
+  'voice.normal': 'Normal',
   'voice.fast': 'Laju',
   'voice.volume': 'Kelantangan',
   'voice.speakOnTap': 'Baca Apabila Butang Ditekan',
@@ -478,6 +479,10 @@ export const ms: Record<TranslationKey, string> = {
   // ── Calm Mode & Export Report ────────────────────────────────────────
   'accessibility.calmButton': 'Butang Perlu Tenang (Mod Anak)',
   'accessibility.calmButtonDesc': 'Memaparkan ikon hati di kepala Mod Anak untuk skrin pernafasan tenang & makluman lembut kepada ibu bapa.',
+  'accessibility.hapticFeedback': 'Getaran Sentuhan (Haptic)',
+  'accessibility.hapticFeedbackDesc': 'Getaran lembut apabila kad ditekan. Matikan jika anak sensitif terhadap getaran.',
+  'accessibility.keepScreenAwake': 'Kekalkan Skrin Menyala',
+  'accessibility.keepScreenAwakeDesc': 'Mengelakkan skrin daripada terpadam secara automatik semasa berkomunikasi dalam Mod Anak.',
   'calm.title': 'Mari Bertenang Sebentar',
   'calm.subtitle': 'Ikuti bulatan lembut di bawah ini perlahan-lahan.',
   'calm.inhale': 'Tarik nafas perlahan…',

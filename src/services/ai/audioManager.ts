@@ -8,6 +8,8 @@ import { logger } from '../../utils/logger';
 import {
   getDownloadedVoiceUri,
   getCustomAudioUri,
+  getCustomAudioFileUriIfExists,
+  initVoicePackIndex,
   saveCustomAudioBase64,
   deleteCustomAudioFile,
   syncVoicePacksInBackground,
@@ -117,8 +119,8 @@ const configureSharedPlayer = (
   rate?: number,
 ) => {
   player.volume = volume;
-  const targetRate = rate && rate > 0 ? rate : 1;
-  if (targetRate !== lastPlaybackRate && typeof player.setPlaybackRate === 'function') {
+  const targetRate = rate && rate > 0 ? Math.min(1.6, Math.max(0.4, rate)) : 1;
+  if ((targetRate !== 1 || lastPlaybackRate !== 1) && typeof player.setPlaybackRate === 'function') {
     try {
       player.setPlaybackRate(targetRate);
       lastPlaybackRate = targetRate;
@@ -195,6 +197,7 @@ const playWithManagedPlayer = async (source: any, volume: number, rate?: number)
 const waitSharedPlayerFinish = (
   player: ReturnType<typeof createAudioPlayer>,
   seqId: number,
+  rate: number = 1,
 ): Promise<boolean> => {
   return new Promise<boolean>((resolve) => {
     let settled = false;
@@ -209,7 +212,9 @@ const waitSharedPlayerFinish = (
       resolve(ok);
     };
 
-    const timer = setTimeout(() => finish(seqId === activeSequenceId), 4000);
+    const safeRate = Math.max(0.4, rate || 1);
+    const timeoutMs = Math.min(9000, Math.round(4000 / safeRate));
+    const timer = setTimeout(() => finish(seqId === activeSequenceId), timeoutMs);
     try {
       activeStatusSub = player.addListener('playbackStatusUpdate', (status: any) => {
         if (seqId !== activeSequenceId) {
@@ -247,18 +252,28 @@ const playAssetsSequentially = async (assets: any[], volume: number, rate: numbe
   await ensurePlaybackAudioMode();
   if (seqId !== activeSequenceId) return;
 
+  const effectiveRate = rate && rate > 0 ? Math.min(1.6, Math.max(0.4, rate)) : 1;
+  // At normal/fast speeds (>= 1.0x) transitions stay instant (0ms).
+  // At slow speeds (< 1.0x) add a calm proportional pause between words (up to ~330ms at 0.4x).
+  const slowPauseMs = effectiveRate < 1.0 ? Math.round((1.0 - effectiveRate) * 550) : 0;
+
   for (let i = 0; i < assets.length; i++) {
     if (seqId !== activeSequenceId) return;
 
     let player: ReturnType<typeof createAudioPlayer>;
     try {
-      player = prepareSharedPlayer(assets[i], volume, rate);
+      player = prepareSharedPlayer(assets[i], volume, effectiveRate);
     } catch {
       return;
     }
 
-    const ok = await waitSharedPlayerFinish(player, seqId);
+    const ok = await waitSharedPlayerFinish(player, seqId, effectiveRate);
     if (!ok || seqId !== activeSequenceId) return;
+
+    if (slowPauseMs > 0 && i + 1 < assets.length) {
+      await new Promise((r) => setTimeout(r, slowPauseMs));
+      if (seqId !== activeSequenceId) return;
+    }
   }
 };
 
@@ -601,10 +616,36 @@ export const playTTS = async (text: string, language: 'id' | 'en' | 'zh' | 'ms',
     }
   }
 
-  // STEP 2 — SHARED VPS ELEVENLABS TTS CACHE (for custom cards & free text):
-  // Fast hit (~30ms) if any user has ever requested the same word; persists
-  // permanently on device (`documentDirectory/custom_audio/`) for offline reuse.
+  // STEP 2 — ENSURE ON-DEVICE CACHE INDEX IS READY BEFORE ANY NETWORK CALL:
+  // On cold boot (e.g. greeting "Halo, Via!" 1s after launch), initVoicePackIndex()
+  // may still be running. Checking disk-backed custom_audio guarantees greetings,
+  // custom cards, and parent replies are NEVER re-fetched once saved on device.
   const { isMale, offlineProfile } = resolveVoice(role);
+  if (offlineProfile) {
+    await initVoicePackIndex();
+    const lateLocal = resolveLocalAudio(text, language, role);
+    if (lateLocal) {
+      try {
+        await playWithManagedPlayer(lateLocal, store.volume, speechRate);
+        return;
+      } catch {
+        /* continue to disk/VPS fallback */
+      }
+    }
+    const existingCustom = await getCustomAudioFileUriIfExists(language, offlineProfile, text);
+    if (existingCustom) {
+      try {
+        await playWithManagedPlayer({ uri: existingCustom }, store.volume, speechRate);
+        return;
+      } catch {
+        /* continue to VPS fallback */
+      }
+    }
+  }
+
+  // STEP 2B — SHARED VPS ELEVENLABS TTS CACHE (for uncached greetings, custom cards & free text):
+  // Fast hit (~30ms) if any user has ever requested the same phrase; persists
+  // permanently on device (`documentDirectory/custom_audio/`) for offline reuse.
   if (offlineProfile && QRIS_API_SECRET) {
     try {
       const savedUri = await fetchAndSaveVpsTts(text, language, offlineProfile);

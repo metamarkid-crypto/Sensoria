@@ -249,6 +249,7 @@ export const en: Record<TranslationKey, string> = {
   'voice.male2': 'Male 2 (Firm)',
   'voice.speechRate': 'Speech Rate',
   'voice.slow': 'Slow',
+  'voice.normal': 'Normal',
   'voice.fast': 'Fast',
   'voice.volume': 'Volume',
   'voice.speakOnTap': 'Speak on Tap',
@@ -469,6 +470,10 @@ export const en: Record<TranslationKey, string> = {
   // ── Calm Mode (Sensory Regulation) & Export Report ───────────────────
   'accessibility.calmButton': 'Need Calm Button (Child Mode)',
   'accessibility.calmButtonDesc': 'Shows a heart button in the Child Mode header for a slow breathing calm screen & gentle parent alert.',
+  'accessibility.hapticFeedback': 'Touch Vibration (Haptic)',
+  'accessibility.hapticFeedbackDesc': 'Gentle vibration when tapping cards. Turn off if the child is sensitive to vibration.',
+  'accessibility.keepScreenAwake': 'Keep Screen Awake',
+  'accessibility.keepScreenAwakeDesc': 'Prevents the screen from turning off automatically during Child Mode communication.',
   'calm.title': 'Let’s Take a Calm Breath',
   'calm.subtitle': 'Follow the gentle circle below slowly.',
   'calm.inhale': 'Breathe in slowly…',

@@ -16,6 +16,8 @@ export default function AccessibilitySettingsScreen() {
     ignoreRepeat, setIgnoreRepeat,
     releaseToSpeak, setReleaseToSpeak,
     calmButtonEnabled, setCalmButtonEnabled,
+    hapticFeedbackEnabled, setHapticFeedbackEnabled,
+    keepScreenAwake, setKeepScreenAwake,
   } = useAACStore();
   // Shared mirror write path (local + instant peer push + offline-queued cloud).
   const { syncSettings: debouncedSync } = useSettingsSync();
@@ -38,6 +40,16 @@ export default function AccessibilitySettingsScreen() {
   const toggleCalmButton = (val: boolean) => {
     setCalmButtonEnabled(val);
     debouncedSync({ calmButtonEnabled: val });
+  };
+
+  const toggleHapticFeedback = (val: boolean) => {
+    setHapticFeedbackEnabled(val);
+    debouncedSync({ hapticFeedbackEnabled: val });
+  };
+
+  const toggleKeepScreenAwake = (val: boolean) => {
+    setKeepScreenAwake(val);
+    debouncedSync({ keepScreenAwake: val });
   };
 
   return (
@@ -114,6 +126,32 @@ export default function AccessibilitySettingsScreen() {
           <Switch
             value={calmButtonEnabled}
             onValueChange={toggleCalmButton}
+            trackColor={{ false: '#E2E8F0', true: '#2488FF' }}
+            thumbColor={'#FFFFFF'}
+          />
+        </View>
+
+        <View style={styles.toggleRow}>
+          <View style={styles.toggleTextContainer}>
+            <Text style={styles.toggleLabel}>{t('accessibility.hapticFeedback')}</Text>
+            <Text style={styles.toggleDesc}>{t('accessibility.hapticFeedbackDesc')}</Text>
+          </View>
+          <Switch
+            value={hapticFeedbackEnabled}
+            onValueChange={toggleHapticFeedback}
+            trackColor={{ false: '#E2E8F0', true: '#2488FF' }}
+            thumbColor={'#FFFFFF'}
+          />
+        </View>
+
+        <View style={styles.toggleRow}>
+          <View style={styles.toggleTextContainer}>
+            <Text style={styles.toggleLabel}>{t('accessibility.keepScreenAwake')}</Text>
+            <Text style={styles.toggleDesc}>{t('accessibility.keepScreenAwakeDesc')}</Text>
+          </View>
+          <Switch
+            value={keepScreenAwake}
+            onValueChange={toggleKeepScreenAwake}
             trackColor={{ false: '#E2E8F0', true: '#2488FF' }}
             thumbColor={'#FFFFFF'}
           />

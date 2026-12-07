@@ -211,6 +211,8 @@ export interface AACState {
   ignoreRepeat: boolean;
   releaseToSpeak: boolean;
   calmButtonEnabled: boolean;
+  hapticFeedbackEnabled: boolean;
+  keepScreenAwake: boolean;
 
   // App Content (Offline-First)
   aboutContent: AboutContent | null;
@@ -272,6 +274,8 @@ export interface AACState {
   setIgnoreRepeat: (status: boolean) => void;
   setReleaseToSpeak: (status: boolean) => void;
   setCalmButtonEnabled: (status: boolean) => void;
+  setHapticFeedbackEnabled: (status: boolean) => void;
+  setKeepScreenAwake: (status: boolean) => void;
   
   setAboutContent: (content: AboutContent) => void;
   addCustomQuickReply: (text: string) => void;
@@ -358,6 +362,8 @@ export const useAACStore = create<AACState>()(
       ignoreRepeat: false,
       releaseToSpeak: false,
       calmButtonEnabled: true,
+      hapticFeedbackEnabled: true,
+      keepScreenAwake: true,
       
       aboutContent: null,
       customQuickReplies: ['Mama di sini', 'Tunggu sebentar ya', 'Makan dulu yuk'],
@@ -421,6 +427,8 @@ export const useAACStore = create<AACState>()(
       setIgnoreRepeat: (status) => set({ ignoreRepeat: status }),
       setReleaseToSpeak: (status) => set({ releaseToSpeak: status }),
       setCalmButtonEnabled: (status) => set({ calmButtonEnabled: status }),
+      setHapticFeedbackEnabled: (status) => set({ hapticFeedbackEnabled: status }),
+      setKeepScreenAwake: (status) => set({ keepScreenAwake: status }),
       
       applySettingsPatch: (patch) => {
         const current = get();

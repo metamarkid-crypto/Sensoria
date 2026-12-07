@@ -135,34 +135,56 @@ export default function VoiceSettingsScreen() {
 
         {/* Kecepatan Bicara */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('voice.speechRate')}</Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>{t('voice.speechRate')}</Text>
+            <View style={styles.valueBadge}>
+              <Text style={styles.valueBadgeText}>
+                {Math.min(1.6, Math.max(0.4, Math.round(speechRate * 10) / 10)).toFixed(1)}x
+              </Text>
+            </View>
+          </View>
           <Slider
             style={styles.slider}
-            minimumValue={0.5}
-            maximumValue={2.0}
+            minimumValue={0.4}
+            maximumValue={1.6}
             step={0.1}
-            value={speechRate}
-            onValueChange={handleSpeechRate}
+            value={Math.min(1.6, Math.max(0.4, speechRate))}
+            onValueChange={(val) => handleSpeechRate(Math.round(val * 10) / 10)}
             minimumTrackTintColor="#2488FF"
             maximumTrackTintColor="#E2E8F0"
             thumbTintColor="#2488FF"
           />
           <View style={styles.sliderLabels}>
-            <Text style={styles.sliderLabelText}>{t('voice.slow')}</Text>
-            <Text style={styles.sliderLabelText}>{t('voice.fast')}</Text>
+            <Text style={styles.sliderLabelText}>{t('voice.slow')} (0.4x)</Text>
+            <TouchableOpacity onPress={() => handleSpeechRate(1.0)} activeOpacity={0.7}>
+              <Text
+                style={[
+                  styles.sliderLabelText,
+                  Math.abs(speechRate - 1.0) < 0.05 && styles.sliderLabelActive,
+                ]}
+              >
+                {t('voice.normal')} (1.0x)
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.sliderLabelText}>{t('voice.fast')} (1.6x)</Text>
           </View>
         </View>
 
         {/* Volume */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('voice.volume')}</Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>{t('voice.volume')}</Text>
+            <View style={styles.valueBadge}>
+              <Text style={styles.valueBadgeText}>{Math.round(volume * 100)}%</Text>
+            </View>
+          </View>
           <Slider
             style={styles.slider}
             minimumValue={0}
             maximumValue={1.0}
             step={0.1}
             value={volume}
-            onValueChange={handleVolume}
+            onValueChange={(val) => handleVolume(Math.round(val * 10) / 10)}
             minimumTrackTintColor="#2488FF"
             maximumTrackTintColor="#E2E8F0"
             thumbTintColor="#2488FF"
@@ -261,6 +283,25 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginBottom: 12,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  valueBadge: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  valueBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
   dropdownBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -296,12 +337,16 @@ const styles = StyleSheet.create({
   sliderLabels: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     paddingHorizontal: 4,
   },
   sliderLabelText: {
     fontSize: 12,
     color: '#94A3B8',
     fontWeight: 'bold',
+  },
+  sliderLabelActive: {
+    color: '#2488FF',
   },
   divider: {
     height: 1,

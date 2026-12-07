@@ -249,6 +249,7 @@ export const zh: Record<TranslationKey, string> = {
   'voice.male2': '男声 2（坚定）',
   'voice.speechRate': '语速',
   'voice.slow': '慢',
+  'voice.normal': '正常',
   'voice.fast': '快',
   'voice.volume': '音量',
   'voice.speakOnTap': '点击时朗读',
@@ -469,6 +470,10 @@ export const zh: Record<TranslationKey, string> = {
   // ── Calm Mode & Export Report ────────────────────────────────────────
   'accessibility.calmButton': '冷静放松按钮（儿童模式）',
   'accessibility.calmButtonDesc': '在儿童模式顶部显示爱心按钮，点击可进入慢呼吸放松界面并轻柔提醒家长。',
+  'accessibility.hapticFeedback': '触觉振动反馈',
+  'accessibility.hapticFeedbackDesc': '点击卡片时提供轻柔振动；若孩子对振动敏感可关闭。',
+  'accessibility.keepScreenAwake': '保持屏幕常亮',
+  'accessibility.keepScreenAwakeDesc': '防止儿童模式沟通期间屏幕自动熄灭。',
   'calm.title': '深呼吸放松一下',
   'calm.subtitle': '跟着下面的圆圈慢慢呼吸吧。',
   'calm.inhale': '慢慢吸气…',

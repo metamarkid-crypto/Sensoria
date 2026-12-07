@@ -110,54 +110,88 @@ export async function deleteCustomAudioFile(
   }
 }
 
+export async function getCustomAudioFileUriIfExists(
+  lang: string,
+  profile: string,
+  wordText: string,
+): Promise<string | null> {
+  const k = customKey(lang, profile, wordText);
+  const cached = customAudioFiles.get(k);
+  if (cached) return cached;
+  const uri = `${CUSTOM_AUDIO_DIR}${k}.mp3`;
+  try {
+    const info = await FileSystem.getInfoAsync(uri);
+    if (info.exists && !info.isDirectory) {
+      customAudioFiles.set(k, uri);
+      return uri;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
 export function isVoicePackInstalled(lang: string, profile: string): boolean {
   if (lang === 'id') return true;
   return installedPacks.has(`${lang}_${profile}`);
 }
 
+let initPromise: Promise<void> | null = null;
+
 /**
- * Scan `documentDirectory/voice_packs/` and `documentDirectory/custom_audio/`
- * once on startup to populate the synchronous in-memory URI maps.
+ * Scan `documentDirectory/custom_audio/` (fast, first) and
+ * `documentDirectory/voice_packs/` once on startup to populate the synchronous
+ * in-memory URI maps. Safe to await concurrently from multiple callers.
  */
 export async function initVoicePackIndex(): Promise<void> {
   if (indexReady) return;
-  try {
-    const rootInfo = await FileSystem.getInfoAsync(VOICE_PACKS_DIR);
-    if (rootInfo.exists) {
-      const entries = await FileSystem.readDirectoryAsync(VOICE_PACKS_DIR);
-      for (const packKey of entries) {
-        const dir = packDir(packKey);
-        const info = await FileSystem.getInfoAsync(dir);
-        if (!info.exists || !info.isDirectory) continue;
-        const files = await FileSystem.readDirectoryAsync(dir);
-        let mp3Count = 0;
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    try {
+      // 1. Scan custom_audio FIRST (< 5ms) so greetings & custom cards are
+      //    immediately available on cold boot without re-fetching from VPS.
+      const customInfo = await FileSystem.getInfoAsync(CUSTOM_AUDIO_DIR);
+      if (customInfo.exists) {
+        const files = await FileSystem.readDirectoryAsync(CUSTOM_AUDIO_DIR);
         for (const fn of files) {
           if (fn.endsWith('.mp3')) {
-            const k = fn.slice(0, -4);
-            installedFiles.set(`${packKey}/${k}`, `${dir}${fn}`);
-            mp3Count++;
+            customAudioFiles.set(fn.slice(0, -4), `${CUSTOM_AUDIO_DIR}${fn}`);
           }
         }
-        if (mp3Count > 50) {
-          installedPacks.add(packKey);
-        }
       }
-    }
 
-    const customInfo = await FileSystem.getInfoAsync(CUSTOM_AUDIO_DIR);
-    if (customInfo.exists) {
-      const files = await FileSystem.readDirectoryAsync(CUSTOM_AUDIO_DIR);
-      for (const fn of files) {
-        if (fn.endsWith('.mp3')) {
-          customAudioFiles.set(fn.slice(0, -4), `${CUSTOM_AUDIO_DIR}${fn}`);
+      // 2. Scan downloaded EN / MS / ZH voice packs.
+      const rootInfo = await FileSystem.getInfoAsync(VOICE_PACKS_DIR);
+      if (rootInfo.exists) {
+        const entries = await FileSystem.readDirectoryAsync(VOICE_PACKS_DIR);
+        for (const packKey of entries) {
+          const dir = packDir(packKey);
+          const info = await FileSystem.getInfoAsync(dir);
+          if (!info.exists || !info.isDirectory) continue;
+          const files = await FileSystem.readDirectoryAsync(dir);
+          let mp3Count = 0;
+          for (const fn of files) {
+            if (fn.endsWith('.mp3')) {
+              const k = fn.slice(0, -4);
+              installedFiles.set(`${packKey}/${k}`, `${dir}${fn}`);
+              mp3Count++;
+            }
+          }
+          if (mp3Count > 50) {
+            installedPacks.add(packKey);
+          }
         }
       }
+    } catch (err) {
+      console.warn('[voicePacks] init index failed:', err);
+    } finally {
+      indexReady = true;
+      initPromise = null;
     }
-  } catch (err) {
-    console.warn('[voicePacks] init index failed:', err);
-  } finally {
-    indexReady = true;
-  }
+  })();
+
+  return initPromise;
 }
 
 async function downloadAndExtractPack(

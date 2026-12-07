@@ -715,15 +715,17 @@
 
   // Pre-populate with "Saya Mau Minum" so the Android Child Mode strip looks alive immediately
   const sentence = [cardBySlug.get('saya'), cardBySlug.get('mau'), cardBySlug.get('minum')].filter(Boolean);
-  const ttsBlobCache = new Map();
   let activeAudio = null;
-  let isFetchingTts = false;
+  let activeSeqId = 0;
 
   function setStatus(msg) {
     if (statusEl) statusEl.textContent = msg || '';
   }
 
-  function stopAudio() {
+  function stopAudio(cancelSeq) {
+    if (cancelSeq !== false) {
+      activeSeqId += 1;
+    }
     if (activeAudio) {
       try {
         activeAudio.pause();
@@ -737,7 +739,7 @@
   }
 
   function playUrl(url) {
-    stopAudio();
+    stopAudio(true);
     const audio = new Audio(url);
     activeAudio = audio;
     return audio.play().catch(() => {});
@@ -807,47 +809,57 @@
     sentenceEl.scrollLeft = sentenceEl.scrollWidth;
   }
 
+  function playUrlAndWait(url, seqId) {
+    return new Promise((resolve) => {
+      if (seqId !== activeSeqId) { resolve(false); return; }
+      stopAudio(false);
+      const audio = new Audio(url);
+      activeAudio = audio;
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(seqId === activeSeqId), 3000);
+      audio.addEventListener('ended', () => finish(true), { once: true });
+      audio.addEventListener('error', () => finish(false), { once: true });
+      audio.play().catch(() => finish(false));
+    });
+  }
+
   async function speakSentenceFish() {
     if (!sentence.length) {
       setStatus('Ketuk minimal satu kartu terlebih dahulu, misalnya "Saya" lalu "Mau" lalu "Minum".');
       return;
     }
-    if (isFetchingTts) return;
 
-    const fullText = sentence.map((w) => w.word).join(' ').trim();
-    const cacheKey = fullText.toLowerCase();
+    const seqId = ++activeSeqId;
+    const items = sentence.slice();
+    const fullText = items.map((w) => w.word).join(' ').trim();
 
-    if (ttsBlobCache.has(cacheKey)) {
-      setStatus('🔊 Membacakan: "' + fullText + '"');
-      playUrl(ttsBlobCache.get(cacheKey));
-      return;
-    }
-
-    isFetchingTts = true;
+    setStatus('🔊 Membacakan: "' + fullText + '"');
     speakBtn.disabled = true;
-    const prevLabel = speakBtn.textContent;
-    speakBtn.textContent = '⏳ Memproses…';
-    setStatus('🎙️ Menyiapkan suara anak yang jernih…');
 
     try {
-      const res = await fetch(FISH_DEMO_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: fullText }),
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      ttsBlobCache.set(cacheKey, blobUrl);
-      setStatus('🔊 Membacakan: "' + fullText + '"');
-      await playUrl(blobUrl);
+      for (let i = 0; i < items.length; i++) {
+        if (seqId !== activeSeqId) break;
+        const item = items[i];
+        item.el.classList.add('is-playing');
+        const ok = await playUrlAndWait(item.audio, seqId);
+        item.el.classList.remove('is-playing');
+        if (!ok || seqId !== activeSeqId) break;
+        if (i + 1 < items.length) {
+          await new Promise((r) => setTimeout(r, 45));
+        }
+      }
     } catch (_) {
-      setStatus('🔊 Membacakan "' + fullText + '" (suara perangkat)');
       fallbackWebSpeech(fullText);
     } finally {
-      isFetchingTts = false;
-      speakBtn.disabled = false;
-      speakBtn.textContent = prevLabel;
+      if (seqId === activeSeqId) {
+        speakBtn.disabled = false;
+      }
     }
   }
 

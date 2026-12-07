@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import * as Haptics from 'expo-haptics';
+import { hapticImpact } from '../utils/haptics';
 
 /**
  * useAccessibleAction — the AAC-Safe Tremor Filter.
@@ -90,9 +91,8 @@ export function useAccessibleAction<A extends unknown[] = []>(
       lastAcceptedAtRef.current = now;
 
       if (haptics) {
-        // Immediate tactile confirmation on the accepted tap (fire-and-forget —
-        // never await haptics inside a touch path).
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        // Immediate tactile confirmation on the accepted tap (respects sensory haptic toggle).
+        hapticImpact(Haptics.ImpactFeedbackStyle.Light);
       }
 
       void handlerRef.current(...args);

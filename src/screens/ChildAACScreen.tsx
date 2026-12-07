@@ -16,6 +16,8 @@ import CalmModeModal from '../components/sensory/CalmModeModal';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { hapticImpact, hapticNotification } from '../utils/haptics';
 import { playTTS, playWordSequence, prefetchCustomAudio, clearAudioCache } from '../services/ai/audioManager';
 import { useAccessibleAction } from '../hooks/useAccessibleAction';
 import { useTapGuard } from '../hooks/useTapGuard';
@@ -129,12 +131,26 @@ export default function ChildAACScreen() {
     speakOnTap,
     highContrast,
     calmButtonEnabled,
+    keepScreenAwake,
     premium, webPaymentActive
   } = useAACStore();
   const [showCalmMode, setShowCalmMode] = useState(false);
   const [calmParentNotified, setCalmParentNotified] = useState(false);
   const lastCalmNotifyRef = useRef<number>(0);
   const { t } = useTranslation();
+
+  // Keep screen awake during Child Mode communication when enabled in Accessibility Settings.
+  useEffect(() => {
+    const tag = 'child-aac-screen';
+    if (keepScreenAwake) {
+      void activateKeepAwakeAsync(tag).catch(() => {});
+    } else {
+      void deactivateKeepAwake(tag).catch(() => {});
+    }
+    return () => {
+      void deactivateKeepAwake(tag).catch(() => {});
+    };
+  }, [keepScreenAwake]);
 
   // ── Compassionate Child access ("Compassionate Child, Strict Parent") ──
   // Evaluated at render time from PERSISTED raw boundaries + Date.now(), so an
@@ -335,7 +351,7 @@ export default function ChildAACScreen() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'family_links', filter: `child_device_id=eq.${deviceId}` },
         (payload) => {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          hapticNotification(Haptics.NotificationFeedbackType.Success);
           // Read the language fresh at callback time — this effect mounts
           // once, so the closure `t` would otherwise go stale after a
           // language switch and show the link toast in the old language.
@@ -358,7 +374,7 @@ export default function ChildAACScreen() {
       .on('broadcast', { event: 'refresh-location' }, () => {
         requestImmediateLocation()
           .then(() => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            hapticNotification(Haptics.NotificationFeedbackType.Success);
             // Language read fresh at callback time (see family-links note):
             // the mount-closed `t` would freeze the ping toast in the
             // language that was active when this screen first mounted.
@@ -463,7 +479,7 @@ export default function ChildAACScreen() {
   };
 
   const handleCardPress = useCallback((word: AACWord) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    hapticImpact(Haptics.ImpactFeedbackStyle.Medium);
     const wordText = resolveWordText(word, language);
     
     if (speakOnTap) {
@@ -475,7 +491,7 @@ export default function ChildAACScreen() {
 
   const handleSpeakAll = () => {
     if (currentSentence.length === 0) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    hapticNotification(Haptics.NotificationFeedbackType.Success);
     const words = currentSentence.map(w => resolveWordText(w, language));
     void playWordSequence(words, language, 'Child');
   };
@@ -487,7 +503,7 @@ export default function ChildAACScreen() {
       Toast.show({ type: 'info', text1: t('common.failed'), text2: t('aac.toastNotLinked'), position: 'top' });
       return;
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    hapticNotification(Haptics.NotificationFeedbackType.Success);
     handleSpeakAll();
     
     // Clear sentence immediately for better UX
@@ -597,7 +613,7 @@ export default function ChildAACScreen() {
         void syncCustomWordToCloud({ ...selectedWord, imageUrl: imageUri }, deviceId);
       }
       await loadDatabase();
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      hapticNotification(Haptics.NotificationFeedbackType.Success);
       return;
     }
 
@@ -683,7 +699,7 @@ export default function ChildAACScreen() {
     await loadDatabase();
     setShowAutoTagConfirm(false);
     setPendingImageUri(null);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    hapticNotification(Haptics.NotificationFeedbackType.Success);
     Toast.show({ type: 'success', text1: t('common.success'), text2: t('aac.toastCardAdded', { name: label }), position: 'top' });
 
     // Non-blocking background tasks: cloud backup + NON-AI translation of the
@@ -710,7 +726,7 @@ export default function ChildAACScreen() {
   };
 
   const handleWordLongPress = useCallback((word: AACWord) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    hapticImpact(Haptics.ImpactFeedbackStyle.Heavy);
     setSelectedWord(word);
     setShowWordOptions(true);
   }, []);
@@ -718,7 +734,7 @@ export default function ChildAACScreen() {
   const handleUpdateVoice = async () => {
     if (!selectedWord) return;
     setShowWordOptions(false);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    hapticNotification(Haptics.NotificationFeedbackType.Success);
     const wordText = resolveWordText(selectedWord, language);
     await clearAudioCache(wordText, language, 'Child');
     playTTS(wordText, language, 'Child');
@@ -738,7 +754,7 @@ export default function ChildAACScreen() {
       void syncCustomWordToCloud({ ...selectedWord, isFavorite: nextFav }, deviceId);
     }
     await loadDatabase();
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    hapticNotification(Haptics.NotificationFeedbackType.Success);
     Toast.show({
       type: 'success',
       text1: isFavorite ? t('aac.toastUnfavorited') : t('aac.toastFavorited'),
@@ -793,7 +809,7 @@ export default function ChildAACScreen() {
 
     await loadDatabase();
     setSelectedWord(null);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    hapticNotification(Haptics.NotificationFeedbackType.Success);
     Toast.show({
       type: 'success',
       text1: t('common.success'),
@@ -843,7 +859,7 @@ export default function ChildAACScreen() {
     await loadDatabase();
 
     setShowEditName(false);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    hapticNotification(Haptics.NotificationFeedbackType.Success);
 
     // Keep the quad-lingual dataset sealed: when the label actually changed,
     // refresh the OTHER three languages via the NON-AI translation queue
@@ -936,7 +952,7 @@ export default function ChildAACScreen() {
   ] as const;
 
   const handleOpenCalmMode = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    hapticImpact(Haptics.ImpactFeedbackStyle.Light);
     setShowCalmMode(true);
 
     // Notify linked parent gently (with 30s cooldown so repeated taps don't spam).
@@ -1162,7 +1178,7 @@ export default function ChildAACScreen() {
                       style={[styles.chip, isActive && styles.chipActive]}
                       onPress={() => {
                         setPendingCategory(cat.id);
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        hapticImpact(Haptics.ImpactFeedbackStyle.Light);
                       }}
                     >
                       <FontAwesome5 name={cat.icon} size={12} color={isActive ? '#FFF' : cat.color} solid />

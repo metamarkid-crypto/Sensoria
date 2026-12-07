@@ -37,6 +37,8 @@ export const SYNCED_SETTING_KEYS = [
   'ignoreRepeat',
   'releaseToSpeak',
   'calmButtonEnabled',
+  'hapticFeedbackEnabled',
+  'keepScreenAwake',
 ] as const;
 
 export type SyncedSettingKey = (typeof SYNCED_SETTING_KEYS)[number];
@@ -50,7 +52,7 @@ const ENUM_VALUES: Partial<Record<SyncedSettingKey, readonly string[]>> = {
 
 const NUMBER_RANGES: Partial<Record<SyncedSettingKey, readonly [number, number]>> = {
   cardSpacing: [0, 40],
-  speechRate: [0.5, 2],
+  speechRate: [0.4, 1.6],
   volume: [0, 1],
   holdDuration: [0, 2],
 };
@@ -65,6 +67,8 @@ const BOOLEAN_KEYS: readonly SyncedSettingKey[] = [
   'ignoreRepeat',
   'releaseToSpeak',
   'calmButtonEnabled',
+  'hapticFeedbackEnabled',
+  'keepScreenAwake',
 ];
 
 const STRING_KEYS: readonly SyncedSettingKey[] = ['selectedVoice'];

@@ -253,6 +253,7 @@ export const id = {
   'voice.male2': 'Laki-laki 2 (Tegas)',
   'voice.speechRate': 'Kecepatan Bicara',
   'voice.slow': 'Lambat',
+  'voice.normal': 'Normal',
   'voice.fast': 'Cepat',
   'voice.volume': 'Volume',
   'voice.speakOnTap': 'Baca Saat Tombol Ditekan',
@@ -473,6 +474,10 @@ export const id = {
   // ── Calm Mode (Regulasi Sensorik) & Export Report ────────────────────
   'accessibility.calmButton': 'Tombol Butuh Tenang (Mode Anak)',
   'accessibility.calmButtonDesc': 'Menampilkan ikon hati di header Mode Anak untuk layar pernapasan tenang & notifikasi lembut ke orang tua.',
+  'accessibility.hapticFeedback': 'Getaran Sentuh (Haptic)',
+  'accessibility.hapticFeedbackDesc': 'Memberikan getaran lembut saat kartu diketuk. Matikan jika anak sensitif terhadap getaran.',
+  'accessibility.keepScreenAwake': 'Layar Tetap Menyala',
+  'accessibility.keepScreenAwakeDesc': 'Mencegah layar otomatis mati saat anak sedang berkomunikasi di Mode Anak.',
   'calm.title': 'Mari Tenang Sebentar',
   'calm.subtitle': 'Ikuti lingkaran lembut di bawah ini pelan-pelan ya.',
   'calm.inhale': 'Tarik napas pelan…',

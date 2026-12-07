@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import * as Haptics from 'expo-haptics';
+import { hapticImpact, hapticNotification } from '../utils/haptics';
 
 /**
  * useTapGuard — the child-mode "triple tap" safety gate.
@@ -70,14 +71,14 @@ export function useTapGuard({
       countRef.current = 0;
       firstTapAtRef.current = 0;
       if (haptics) {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        hapticNotification(Haptics.NotificationFeedbackType.Success);
       }
       handlersRef.current.onComplete();
       return;
     }
 
     if (haptics) {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      hapticImpact(Haptics.ImpactFeedbackStyle.Light);
     }
     handlersRef.current.onProgress?.(countRef.current, taps - countRef.current);
   }, [taps, windowMs, haptics]);
