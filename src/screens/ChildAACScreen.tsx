@@ -1265,7 +1265,7 @@ export default function ChildAACScreen() {
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, marginBottom: 4 }}>
                 <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155', flex: 1 }}>
-                  Tampilkan juga di Tab Favorit ⭐
+                  {t('aac.addToFavorites')}
                 </Text>
                 <Switch
                   value={pendingAutoFav}

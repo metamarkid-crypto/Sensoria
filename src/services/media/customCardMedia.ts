@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { sensoriaSignatureHeaders, QRIS_API_SECRET } from '../db/hmac';
 
 const VPS_API_BASE = (process.env.EXPO_PUBLIC_QRIS_API_URL || 'https://api.aacsensoria.id').replace(/\/$/, '');
@@ -8,8 +9,25 @@ const MAX_UPLOAD_BASE64_LEN = 720 * 1024; // ~512 KB decoded JPEG cap
 const sanitizeId = (id: string) => String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
 
 /**
- * Copy a picked/captured image from OS temp cache into permanent app storage so
- * Android never purges it while offline, and returns the permanent `file://` URI.
+ * Resize any camera/gallery photo to a crisp 512px-wide JPEG (~20–55 KB) so
+ * uploads take <150ms, never trip the 512 KB server cap, and keep VPS lean.
+ */
+async function compressCardPhoto(sourceUri: string): Promise<string> {
+  try {
+    const manipulated = await ImageManipulator.manipulateAsync(
+      sourceUri,
+      [{ resize: { width: 512 } }],
+      { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG },
+    );
+    return manipulated.uri || sourceUri;
+  } catch {
+    return sourceUri;
+  }
+}
+
+/**
+ * Compress & copy a picked/captured image from OS temp cache into permanent
+ * app storage so Android never purges it while offline.
  */
 export async function persistLocalCardImage(
   sourceUri: string,
@@ -17,10 +35,11 @@ export async function persistLocalCardImage(
 ): Promise<string> {
   if (!sourceUri || !sourceUri.startsWith('file://')) return sourceUri;
   try {
+    const compressedUri = await compressCardPhoto(sourceUri);
     await FileSystem.makeDirectoryAsync(LOCAL_CARD_IMAGES_DIR, { intermediates: true });
     const targetUri = `${LOCAL_CARD_IMAGES_DIR}${sanitizeId(wordId)}.jpg`;
-    if (sourceUri === targetUri) return targetUri;
-    await FileSystem.copyAsync({ from: sourceUri, to: targetUri });
+    if (compressedUri === targetUri) return targetUri;
+    await FileSystem.copyAsync({ from: compressedUri, to: targetUri });
     return targetUri;
   } catch {
     return sourceUri;
@@ -30,7 +49,7 @@ export async function persistLocalCardImage(
 /**
  * Upload a local custom card image to the VPS (HMAC-gated) so the paired
  * Parent/Child device can display & cache it offline via HTTPS.
- * Returns the public HTTPS URL on success, or null when offline/unconfigured.
+ * Automatically re-compresses oversized legacy/outbox photos before upload.
  */
 export async function uploadCustomCardImage(
   localUri: string,
@@ -46,9 +65,25 @@ export async function uploadCustomCardImage(
     const info = await FileSystem.getInfoAsync(localUri);
     if (!info.exists) return null;
 
-    const imageBase64 = await FileSystem.readAsStringAsync(localUri, {
+    let uploadUri = localUri;
+    if ((info.size || 0) > 350 * 1024) {
+      uploadUri = await compressCardPhoto(localUri);
+    }
+
+    let imageBase64 = await FileSystem.readAsStringAsync(uploadUri, {
       encoding: FileSystem.EncodingType.Base64,
     });
+    if (!imageBase64) return null;
+    if (imageBase64.length > MAX_UPLOAD_BASE64_LEN) {
+      const tighter = await ImageManipulator.manipulateAsync(
+        uploadUri,
+        [{ resize: { width: 384 } }],
+        { compress: 0.55, format: ImageManipulator.SaveFormat.JPEG },
+      );
+      imageBase64 = await FileSystem.readAsStringAsync(tighter.uri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+    }
     if (!imageBase64 || imageBase64.length > MAX_UPLOAD_BASE64_LEN) {
       return null;
     }

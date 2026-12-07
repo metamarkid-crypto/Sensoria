@@ -466,14 +466,14 @@ export default function ParentHomeScreen() {
             <View style={[styles.gridIconBox, { backgroundColor: '#DCFCE7' }]}>
               <FontAwesome5 name="book-open" size={20} color="#16A34A" />
             </View>
-            <Text style={[styles.gridText, { color: '#16A34A' }]} numberOfLines={1} adjustsFontSizeToFit>Kosakata</Text>
+            <Text style={[styles.gridText, { color: '#16A34A' }]} numberOfLines={1} adjustsFontSizeToFit>{t('home.vocab')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.gridItem} onPress={() => setComingSoonVisible(true)}>
             <View style={[styles.gridIconBox, { backgroundColor: '#FEF3C7' }]}>
               <FontAwesome5 name="calendar-check" size={20} color="#D97706" />
             </View>
-            <Text style={[styles.gridText, { color: '#D97706' }]} numberOfLines={1} adjustsFontSizeToFit>Rutinitas</Text>
+            <Text style={[styles.gridText, { color: '#D97706' }]} numberOfLines={1} adjustsFontSizeToFit>{t('home.routines')}</Text>
           </TouchableOpacity>
 
         </View>

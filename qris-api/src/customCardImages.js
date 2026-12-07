@@ -97,6 +97,7 @@ function saveCustomCardImage({ childDeviceId, wordId, imageBase64 }, opts = {}) 
   fs.renameSync(tmpPath, outPath);
 
   const baseUrl = opts.publicBaseUrl || getPublicBaseUrl();
+  console.log(`[custom-cards] saved ${cId}/${fileName} (${buf.length} B)`);
   return {
     ok: true,
     url: `${baseUrl}/${encodeURIComponent(cId)}/${encodeURIComponent(fileName)}`,

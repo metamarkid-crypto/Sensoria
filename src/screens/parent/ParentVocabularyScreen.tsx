@@ -15,7 +15,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
@@ -38,6 +38,7 @@ import {
 import {
   deleteCustomWordFromCloud,
   fetchCloudCustomWords,
+  flushCloudOps,
   subscribeToCustomWordsChanges,
   syncCustomWordToCloud,
 } from '../../services/db/supabase';
@@ -54,45 +55,65 @@ import {
 import { useSettingsSync } from '../../hooks/useSettingsSync';
 import { resolveCardImageSource } from '../../assets/seedImageKey';
 import { playTTS, prefetchCustomAudio } from '../../services/ai/audioManager';
-import { useTranslation } from '../../i18n';
+import { useTranslation, type TranslationKey } from '../../i18n';
 import { hapticImpact, hapticNotification } from '../../utils/haptics';
 import * as Haptics from 'expo-haptics';
 
-const FILTER_CATEGORIES = [
-  { id: 'all', label: 'Semua' },
-  { id: 'favorit', label: '⭐ Favorit' },
-  { id: 'custom', label: 'Kartu Kustom' },
-  { id: 'pronoun', label: 'Kata Ganti' },
-  { id: 'verb', label: 'Aksi' },
-  { id: 'food', label: 'Makanan' },
-  { id: 'emotion', label: 'Perasaan' },
-  { id: 'social', label: 'Sosial' },
-  { id: 'place', label: 'Tempat' },
-  { id: 'noun', label: 'Benda' },
-  { id: 'people', label: 'Orang' },
-  { id: 'body', label: 'Tubuh' },
-  { id: 'animal', label: 'Hewan' },
-  { id: 'clothing', label: 'Pakaian' },
-  { id: 'color', label: 'Warna' },
-  { id: 'number', label: 'Angka' },
-  { id: 'time', label: 'Waktu' },
+const CATEGORY_LABEL_KEYS: Record<string, TranslationKey> = {
+  pronoun: 'aac.catPronoun',
+  verb: 'aac.catVerb',
+  noun: 'aac.catNoun',
+  emotion: 'aac.catEmotion',
+  social: 'aac.catSocial',
+  body: 'aac.catBody',
+  number: 'aac.catNumber',
+  people: 'aac.catPeople',
+  food: 'aac.catFood',
+  place: 'aac.catPlace',
+  time: 'aac.catTime',
+  animal: 'aac.catAnimal',
+  clothing: 'aac.catClothing',
+  color: 'aac.catColor',
+  question: 'aac.catQuestion',
+  grammar: 'aac.catGrammar',
+};
+
+const FILTER_CATEGORY_IDS = [
+  'all',
+  'favorit',
+  'custom',
+  'pronoun',
+  'verb',
+  'food',
+  'emotion',
+  'social',
+  'place',
+  'noun',
+  'people',
+  'body',
+  'animal',
+  'clothing',
+  'color',
+  'number',
+  'time',
 ] as const;
 
-const CUSTOM_CATEGORIES = [
-  { id: 'noun', label: 'Benda' },
-  { id: 'food', label: 'Makanan' },
-  { id: 'verb', label: 'Aksi' },
-  { id: 'place', label: 'Tempat' },
-  { id: 'people', label: 'Orang' },
-  { id: 'emotion', label: 'Perasaan' },
-  { id: 'social', label: 'Sosial' },
-  { id: 'animal', label: 'Hewan' },
-  { id: 'clothing', label: 'Pakaian' },
-  { id: 'body', label: 'Tubuh' },
+const CUSTOM_CATEGORY_IDS = [
+  'noun',
+  'food',
+  'verb',
+  'place',
+  'people',
+  'emotion',
+  'social',
+  'animal',
+  'clothing',
+  'body',
 ] as const;
 
 export default function ParentVocabularyScreen() {
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const {
     language,
@@ -101,7 +122,6 @@ export default function ParentVocabularyScreen() {
     childProfile,
     vocabLevel,
     setVocabLevel,
-    favoriteWordIds,
     setFavoriteWordIds,
   } = useAACStore();
   const { syncSettings } = useSettingsSync();
@@ -120,6 +140,14 @@ export default function ParentVocabularyScreen() {
   const [newImageUri, setNewImageUri] = useState<string | null>(null);
   const [newAutoFav, setNewAutoFav] = useState(true);
   const [savingCard, setSavingCard] = useState(false);
+
+  const getCategoryLabel = useCallback(
+    (catId: string) => {
+      const key = CATEGORY_LABEL_KEYS[catId];
+      return key ? t(key) : catId;
+    },
+    [t],
+  );
 
   const syncRemoteCustomWords = useCallback(async () => {
     if (!childDeviceId) return;
@@ -146,8 +174,11 @@ export default function ParentVocabularyScreen() {
       setWords(localWords);
       setLoading(false);
 
-      // Non-blocking background cloud pull (offline-safe: null never wipes local)
-      void syncRemoteCustomWords();
+      // Flush any offline-queued custom cards (including auto-resizing legacy photos)
+      // then pull latest cloud cards without blocking UI.
+      void flushCloudOps().finally(() => {
+        void syncRemoteCustomWords();
+      });
     } catch (e) {
       console.warn('[ParentVocabulary] loadWords error:', e);
       setLoading(false);
@@ -184,16 +215,16 @@ export default function ParentVocabularyScreen() {
     );
     syncSettings({ vocabLevel: level, favoriteWordIds: nextIds });
 
-    const labelMap: Record<VocabLevel, string> = {
-      basic: `Mode Pemula (${BASIC_FAVORITE_IDS.length} kartu inti) aktif di Tab Favorit Anak.`,
-      moderate: `Mode Menengah (${MODERATE_FAVORITE_IDS.length} kartu) aktif di Tab Favorit Anak.`,
-      all: 'Tab Favorit dikosongkan. Seluruh papan kosakata anak terbuka penuh.',
-      custom: 'Mode Kustom aktif.',
+    const descMap: Record<VocabLevel, string> = {
+      basic: t('vocab.toastBasic', { n: BASIC_FAVORITE_IDS.length }),
+      moderate: t('vocab.toastModerate', { n: MODERATE_FAVORITE_IDS.length }),
+      all: t('vocab.toastAll'),
+      custom: t('vocab.toastCustom'),
     };
     Toast.show({
       type: 'success',
-      text1: 'Kosakata Diperbarui',
-      text2: labelMap[level],
+      text1: t('vocab.toastUpdated'),
+      text2: descMap[level],
       position: 'top',
     });
   };
@@ -224,12 +255,12 @@ export default function ParentVocabularyScreen() {
   const handleDeleteCustom = (word: AACWord) => {
     const label = resolveWordText(word, language);
     Alert.alert(
-      'Hapus Kartu Kustom',
-      `Hapus kartu "${label}" dari papan anak?`,
+      t('vocab.deleteTitle'),
+      t('vocab.deleteConfirm', { name: label }),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Hapus',
+          text: t('vocab.deleteBtn'),
           style: 'destructive',
           onPress: async () => {
             await deleteCustomWord(word.id);
@@ -254,12 +285,12 @@ export default function ParentVocabularyScreen() {
         ? await ImagePicker.requestCameraPermissionsAsync()
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Izin Diperlukan', 'Izinkan akses kamera/galeri untuk memilih foto kartu.');
+        Alert.alert(t('vocab.permTitle'), t('vocab.permDesc'));
         return;
       }
       const res = fromCamera
-        ? await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.45 })
-        : await ImagePicker.launchImageLibraryAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.45 });
+        ? await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.6 })
+        : await ImagePicker.launchImageLibraryAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.6 });
       if (!res.canceled && res.assets?.[0]?.uri) {
         setNewImageUri(res.assets[0].uri);
       }
@@ -271,11 +302,11 @@ export default function ParentVocabularyScreen() {
   const handleSaveCustomCard = async () => {
     const cleaned = newName.trim();
     if (!cleaned) {
-      Alert.alert('Nama Kartu Kosong', 'Masukkan nama kata untuk kartu baru.');
+      Alert.alert(t('vocab.errEmptyNameTitle'), t('vocab.errEmptyNameDesc'));
       return;
     }
     if (!newImageUri) {
-      Alert.alert('Foto Belum Dipilih', 'Pilih foto dari kamera atau galeri terlebih dahulu.');
+      Alert.alert(t('vocab.errNoPhotoTitle'), t('vocab.errNoPhotoDesc'));
       return;
     }
     setSavingCard(true);
@@ -316,8 +347,8 @@ export default function ParentVocabularyScreen() {
       hapticNotification(Haptics.NotificationFeedbackType.Success);
       Toast.show({
         type: 'success',
-        text1: 'Kartu Ditambahkan',
-        text2: `"${cleaned}" otomatis disinkronkan ke papan anak.`,
+        text1: t('vocab.toastAdded'),
+        text2: t('vocab.toastAddedDesc', { name: cleaned }),
         position: 'top',
       });
     } finally {
@@ -361,10 +392,10 @@ export default function ParentVocabularyScreen() {
         <View style={styles.wordInfo}>
           <Text style={styles.wordLabel} numberOfLines={1}>{label}</Text>
           <View style={styles.wordMetaRow}>
-            <Text style={styles.wordCat}>{item.categoryId}</Text>
+            <Text style={styles.wordCat}>{getCategoryLabel(item.categoryId)}</Text>
             {item.isCustom ? (
               <View style={styles.customPill}>
-                <Text style={styles.customPillText}>Kustom</Text>
+                <Text style={styles.customPillText}>{t('vocab.badgeCustom')}</Text>
               </View>
             ) : null}
           </View>
@@ -410,26 +441,24 @@ export default function ParentVocabularyScreen() {
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Kosakata Anak</Text>
+        <Text style={styles.headerTitle}>{t('vocab.title')}</Text>
         <TouchableOpacity
           style={styles.addHeaderBtn}
           onPress={() => setShowAddModal(true)}
           activeOpacity={0.8}
         >
           <Ionicons name="add" size={18} color="#FFFFFF" />
-          <Text style={styles.addHeaderText}>Tambah</Text>
+          <Text style={styles.addHeaderText}>{t('vocab.add')}</Text>
         </TouchableOpacity>
       </View>
 
       {/* Preset Mode Selector (applies cleanly to Child Favorites tab) */}
       <View style={styles.presetCard}>
         <View style={styles.presetHeaderRow}>
-          <Text style={styles.presetTitle}>Tingkat Kosakata (Tab Favorit Anak)</Text>
+          <Text style={styles.presetTitle}>{t('vocab.levelTitle')}</Text>
           <Text style={styles.favCountBadge}>⭐ {favoriteSet.size}</Text>
         </View>
-        <Text style={styles.presetHint}>
-          Menyusun Tab Favorit anak tanpa merusak posisi kartu di kategori lainnya.
-        </Text>
+        <Text style={styles.presetHint}>{t('vocab.levelHint')}</Text>
         <View style={styles.presetRow}>
           <TouchableOpacity
             style={[styles.presetBtn, vocabLevel === 'basic' && styles.presetBtnActive]}
@@ -437,10 +466,10 @@ export default function ParentVocabularyScreen() {
             activeOpacity={0.8}
           >
             <Text style={[styles.presetBtnTitle, vocabLevel === 'basic' && styles.presetBtnTitleActive]}>
-              Pemula
+              {t('vocab.basic')}
             </Text>
             <Text style={[styles.presetBtnSub, vocabLevel === 'basic' && styles.presetBtnSubActive]}>
-              {BASIC_FAVORITE_IDS.length} kartu inti
+              {t('vocab.basicSub', { n: BASIC_FAVORITE_IDS.length })}
             </Text>
           </TouchableOpacity>
 
@@ -450,10 +479,10 @@ export default function ParentVocabularyScreen() {
             activeOpacity={0.8}
           >
             <Text style={[styles.presetBtnTitle, vocabLevel === 'moderate' && styles.presetBtnTitleActive]}>
-              Menengah
+              {t('vocab.moderate')}
             </Text>
             <Text style={[styles.presetBtnSub, vocabLevel === 'moderate' && styles.presetBtnSubActive]}>
-              {MODERATE_FAVORITE_IDS.length} kartu
+              {t('vocab.moderateSub', { n: MODERATE_FAVORITE_IDS.length })}
             </Text>
           </TouchableOpacity>
 
@@ -463,10 +492,10 @@ export default function ParentVocabularyScreen() {
             activeOpacity={0.8}
           >
             <Text style={[styles.presetBtnTitle, vocabLevel === 'all' && styles.presetBtnTitleActive]}>
-              Lengkap
+              {t('vocab.all')}
             </Text>
             <Text style={[styles.presetBtnSub, vocabLevel === 'all' && styles.presetBtnSubActive]}>
-              Semua papan
+              {t('vocab.allSub')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -477,7 +506,7 @@ export default function ParentVocabularyScreen() {
         <Ionicons name="search" size={18} color="#94A3B8" style={{ marginRight: 8 }} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Cari kosakata anak..."
+          placeholder={t('vocab.searchPlaceholder')}
           placeholderTextColor="#94A3B8"
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -497,15 +526,18 @@ export default function ParentVocabularyScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
         >
-          {FILTER_CATEGORIES.map((cat) => {
-            const active = selectedFilter === cat.id;
-            const chipLabel =
-              cat.id === 'favorit' ? `⭐ Favorit (${favoriteSet.size})` : cat.label;
+          {FILTER_CATEGORY_IDS.map((catId) => {
+            const active = selectedFilter === catId;
+            let chipLabel: string;
+            if (catId === 'all') chipLabel = t('vocab.filterAll');
+            else if (catId === 'favorit') chipLabel = t('vocab.filterFav', { n: favoriteSet.size });
+            else if (catId === 'custom') chipLabel = t('vocab.filterCustom');
+            else chipLabel = getCategoryLabel(catId);
             return (
               <TouchableOpacity
-                key={cat.id}
+                key={catId}
                 style={[styles.filterChip, active && styles.filterChipActive]}
-                onPress={() => setSelectedFilter(cat.id)}
+                onPress={() => setSelectedFilter(catId)}
                 activeOpacity={0.8}
               >
                 <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
@@ -533,13 +565,13 @@ export default function ParentVocabularyScreen() {
           windowSize={7}
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <Text style={styles.emptyText}>Tidak ada kartu yang cocok dengan pencarian.</Text>
+              <Text style={styles.emptyText}>{t('vocab.empty')}</Text>
             </View>
           }
         />
       )}
 
-      {/* Add Custom Card Modal */}
+      {/* Add Custom Card Modal (safe-area aware so Android nav bar never covers Save button) */}
       <Modal
         visible={showAddModal}
         transparent
@@ -548,87 +580,94 @@ export default function ParentVocabularyScreen() {
       >
         <KeyboardAvoidingView
           style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Tambah Kartu Kustom Anak</Text>
-              <TouchableOpacity onPress={() => setShowAddModal(false)}>
-                <Ionicons name="close" size={24} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.photoPickerRow}>
-              <View style={styles.photoPreview}>
-                {newImageUri ? (
-                  <Image source={{ uri: newImageUri }} style={styles.photoImg} />
-                ) : (
-                  <Ionicons name="image-outline" size={32} color="#94A3B8" />
-                )}
-              </View>
-              <View style={{ flex: 1, gap: 8 }}>
-                <TouchableOpacity style={styles.photoBtn} onPress={() => void pickImage(true)}>
-                  <Ionicons name="camera-outline" size={18} color="#0B2545" />
-                  <Text style={styles.photoBtnText}>Ambil Foto</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.photoBtn} onPress={() => void pickImage(false)}>
-                  <Ionicons name="images-outline" size={18} color="#0B2545" />
-                  <Text style={styles.photoBtnText}>Pilih dari Galeri</Text>
+          <View
+            style={[
+              styles.modalCard,
+              { paddingBottom: Math.max(24, insets.bottom + 20) },
+            ]}
+          >
+            <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>{t('vocab.modalTitle')}</Text>
+                <TouchableOpacity onPress={() => setShowAddModal(false)}>
+                  <Ionicons name="close" size={24} color="#64748B" />
                 </TouchableOpacity>
               </View>
-            </View>
 
-            <Text style={styles.inputLabel}>Nama Kartu</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Contoh: Bakso, Bola, Kakak..."
-              placeholderTextColor="#94A3B8"
-              value={newName}
-              onChangeText={setNewName}
-              maxLength={32}
-            />
-
-            <Text style={styles.inputLabel}>Kategori</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
-            >
-              {CUSTOM_CATEGORIES.map((c) => {
-                const active = newCategory === c.id;
-                return (
-                  <TouchableOpacity
-                    key={c.id}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
-                    onPress={() => setNewCategory(c.id)}
-                  >
-                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                      {c.label}
-                    </Text>
+              <View style={styles.photoPickerRow}>
+                <View style={styles.photoPreview}>
+                  {newImageUri ? (
+                    <Image source={{ uri: newImageUri }} style={styles.photoImg} />
+                  ) : (
+                    <Ionicons name="image-outline" size={32} color="#94A3B8" />
+                  )}
+                </View>
+                <View style={{ flex: 1, gap: 8 }}>
+                  <TouchableOpacity style={styles.photoBtn} onPress={() => void pickImage(true)}>
+                    <Ionicons name="camera-outline" size={18} color="#0B2545" />
+                    <Text style={styles.photoBtnText}>{t('vocab.takePhoto')}</Text>
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+                  <TouchableOpacity style={styles.photoBtn} onPress={() => void pickImage(false)}>
+                    <Ionicons name="images-outline" size={18} color="#0B2545" />
+                    <Text style={styles.photoBtnText}>{t('vocab.pickGallery')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
 
-            <View style={styles.modalToggleRow}>
-              <Text style={styles.modalToggleText}>Langsung tampilkan di Tab Favorit ⭐</Text>
-              <Switch
-                value={newAutoFav}
-                onValueChange={setNewAutoFav}
-                trackColor={{ false: '#E2E8F0', true: '#0B2545' }}
-                thumbColor="#FFFFFF"
+              <Text style={styles.inputLabel}>{t('vocab.cardNameLabel')}</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder={t('vocab.cardNamePlaceholder')}
+                placeholderTextColor="#94A3B8"
+                value={newName}
+                onChangeText={setNewName}
+                maxLength={32}
               />
-            </View>
 
-            <TouchableOpacity
-              style={[styles.saveBtn, savingCard && { opacity: 0.6 }]}
-              onPress={() => void handleSaveCustomCard()}
-              disabled={savingCard}
-            >
-              <Text style={styles.saveBtnText}>
-                {savingCard ? 'Menyimpan...' : 'Simpan & Sinkronkan ke Anak'}
-              </Text>
-            </TouchableOpacity>
+              <Text style={styles.inputLabel}>{t('vocab.categoryLabel')}</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+              >
+                {CUSTOM_CATEGORY_IDS.map((catId) => {
+                  const active = newCategory === catId;
+                  return (
+                    <TouchableOpacity
+                      key={catId}
+                      style={[styles.filterChip, active && styles.filterChipActive]}
+                      onPress={() => setNewCategory(catId)}
+                    >
+                      <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                        {getCategoryLabel(catId)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.modalToggleRow}>
+                <Text style={styles.modalToggleText}>{t('vocab.autoFavLabel')}</Text>
+                <Switch
+                  value={newAutoFav}
+                  onValueChange={setNewAutoFav}
+                  trackColor={{ false: '#E2E8F0', true: '#0B2545' }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.saveBtn, savingCard && { opacity: 0.6 }]}
+                onPress={() => void handleSaveCustomCard()}
+                disabled={savingCard}
+              >
+                <Text style={styles.saveBtnText}>
+                  {savingCard ? t('vocab.saving') : t('vocab.saveBtn')}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -673,7 +712,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  presetTitle: { fontSize: 14, fontWeight: '800', color: '#0B2545' },
+  presetTitle: { fontSize: 14, fontWeight: '800', color: '#0B2545', flex: 1, paddingRight: 8 },
   favCountBadge: {
     fontSize: 12,
     fontWeight: '800',
@@ -754,7 +793,7 @@ const styles = StyleSheet.create({
   wordInfo: { flex: 1 },
   wordLabel: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   wordMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
-  wordCat: { fontSize: 11, color: '#64748B', textTransform: 'capitalize' },
+  wordCat: { fontSize: 11, color: '#64748B' },
   customPill: {
     backgroundColor: '#DBEAFE',
     paddingHorizontal: 6,
@@ -786,8 +825,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 20,
-    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    maxHeight: '88%',
   },
   modalHeader: {
     flexDirection: 'row',
