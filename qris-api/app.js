@@ -118,6 +118,15 @@ function buildApp(opts = {}) {
     mobileRoutes.mobileVisionTag,
   );
 
+  // -- mobile Custom Card Image Upload (HMAC + 1MB payload limit) ------------
+  app.post(
+    '/api/custom-cards/image',
+    visionRateLimit,
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    hmacVerify(opts.hmac || { secretEnv: 'QRIS_API_SECRET' }),
+    mobileRoutes.mobileCustomCardImageUpload,
+  );
+
   // -- mobile API (HMAC with QRIS_API_SECRET) --------------------------------
   app.use(
     '/api',

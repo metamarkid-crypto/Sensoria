@@ -218,9 +218,49 @@ async function mobileVisionTag(req, res, next) {
   }
 }
 
+const customCardImages = require('../customCardImages');
+
+async function mobileCustomCardImageUpload(req, res, next) {
+  try {
+    const { childDeviceId, wordId, imageBase64 } = req.body || {};
+    const result = customCardImages.saveCustomCardImage({ childDeviceId, wordId, imageBase64 });
+    return res.status(200).json(result);
+  } catch (err) {
+    if (err && err.status && err.status < 600) {
+      return res.status(err.status).json({
+        error: err.code || 'IMAGE_UPLOAD_ERROR',
+        message: err.message,
+      });
+    }
+    return next(err);
+  }
+}
+
+async function mobileCustomCardImageDelete(req, res, next) {
+  try {
+    const { childDeviceId, wordId } = req.body || {};
+    const result = customCardImages.deleteCustomCardImage({ childDeviceId, wordId });
+    return res.status(200).json(result);
+  } catch (err) {
+    if (err && err.status && err.status < 600) {
+      return res.status(err.status).json({
+        error: err.code || 'IMAGE_DELETE_ERROR',
+        message: err.message,
+      });
+    }
+    return next(err);
+  }
+}
+
 router.post('/qris-checkout', qrisCheckout);
 router.post('/qris-status', qrisStatus);
 router.post('/checkout-session', checkoutSession);
 router.post('/tts', mobileTts);
+router.delete('/custom-cards/image', mobileCustomCardImageDelete);
 
-module.exports = { router, mobileVisionTag, MAX_OPEN_ORDERS };
+module.exports = {
+  router,
+  mobileVisionTag,
+  mobileCustomCardImageUpload,
+  MAX_OPEN_ORDERS,
+};

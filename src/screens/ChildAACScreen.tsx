@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, StyleSheet, ActivityIndicator, Text, TouchableOpacity, ScrollView, Modal, TextInput, KeyboardAvoidingView, Platform, Image, Pressable, ImageSourcePropType, useWindowDimensions, Alert } from 'react-native';
+import { View, StyleSheet, ActivityIndicator, Text, TouchableOpacity, ScrollView, Modal, TextInput, KeyboardAvoidingView, Platform, Image, Pressable, ImageSourcePropType, useWindowDimensions, Alert, Switch } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { useAACStore, AACWord, resolveWordText } from '../store/useAACStore';
 import { evaluateAccess } from '../services/db/entitlement';
-import { initDB, getAllWords, addCustomWord, updateWord, setWordFavorite, deleteCustomWord, queuePendingMessage, enqueueTranslationJob } from '../services/db/sqlite';
+import { initDB, getAllWords, addCustomWord, updateWord, setWordFavorite, setFavoriteWordIds as setDbFavoriteWordIds, upsertCustomWord, deleteCustomWord, queuePendingMessage, enqueueTranslationJob } from '../services/db/sqlite';
 import { tagImageWithBilingualNames, isNoConfidenceTag } from '../services/ai/gemini';
 import { startTranslationFlusher } from '../services/translation/translationQueue';
 import { logger } from '../utils/logger';
@@ -21,8 +21,10 @@ import { hapticImpact, hapticNotification } from '../utils/haptics';
 import { playTTS, playWordSequence, prefetchCustomAudio, clearAudioCache } from '../services/ai/audioManager';
 import { useAccessibleAction } from '../hooks/useAccessibleAction';
 import { useTapGuard } from '../hooks/useTapGuard';
+import { useSettingsSync } from '../hooks/useSettingsSync';
 import { useTranslation, translate, type TranslationKey } from '../i18n';
-import { supabase, sendAACMessage, subscribeToAACMessages, syncCustomWordToCloud, deleteCustomWordFromCloud } from '../services/db/supabase';
+import { supabase, sendAACMessage, subscribeToAACMessages, syncCustomWordToCloud, deleteCustomWordFromCloud, fetchCloudCustomWords, subscribeToCustomWordsChanges } from '../services/db/supabase';
+import { cacheRemoteCardImage, persistLocalCardImage } from '../services/media/customCardMedia';
 import { getVisualReplyImage, resolveVisualReply } from '../assets/replyAssets';
 import { buildChildProfileFromRow } from '../utils/childProfileHelpers';
 import {
@@ -132,8 +134,10 @@ export default function ChildAACScreen() {
     highContrast,
     calmButtonEnabled,
     keepScreenAwake,
+    favoriteWordIds, setFavoriteWordIds, setVocabLevel,
     premium, webPaymentActive
   } = useAACStore();
+  const { syncSettings } = useSettingsSync();
   const [showCalmMode, setShowCalmMode] = useState(false);
   const [calmParentNotified, setCalmParentNotified] = useState(false);
   const lastCalmNotifyRef = useRef<number>(0);
@@ -151,6 +155,28 @@ export default function ChildAACScreen() {
       void deactivateKeepAwake(tag).catch(() => {});
     };
   }, [keepScreenAwake]);
+
+  // Apply Parent->Child synced favorites (`favoriteWordIds`) into SQLite in real time.
+  const syncedFavKey = favoriteWordIds.join(',');
+  const prevSyncedFavKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevSyncedFavKey.current === null) {
+      prevSyncedFavKey.current = syncedFavKey;
+      return;
+    }
+    if (prevSyncedFavKey.current === syncedFavKey) return;
+    prevSyncedFavKey.current = syncedFavKey;
+    void (async () => {
+      await setDbFavoriteWordIds(favoriteWordIds);
+      const updated = await getAllWords();
+      setWords(updated);
+      if (favoriteWordIds.length > 0) {
+        setActiveCategory('favorit');
+      } else if (activeCategory === 'favorit') {
+        setActiveCategory('all');
+      }
+    })();
+  }, [syncedFavKey]);
 
   // ── Compassionate Child access ("Compassionate Child, Strict Parent") ──
   // Evaluated at render time from PERSISTED raw boundaries + Date.now(), so an
@@ -228,6 +254,7 @@ export default function ChildAACScreen() {
   const [pendingZh, setPendingZh] = useState('');
   const [pendingMs, setPendingMs] = useState('');
   const [pendingCategory, setPendingCategory] = useState<string>('noun');
+  const [pendingAutoFav, setPendingAutoFav] = useState<boolean>(true);
 
   // The single visible input binds to the ACTIVE app language.
   const activeLang = language;
@@ -463,11 +490,39 @@ export default function ChildAACScreen() {
     }
   };
 
+  const syncRemoteCustomCards = useCallback(async () => {
+    if (!deviceId) return;
+    const remoteCustom = await fetchCloudCustomWords(deviceId);
+    if (!remoteCustom) return;
+    for (const cw of remoteCustom) {
+      const localImg = await cacheRemoteCardImage(cw.imageUrl || '', cw.id);
+      await upsertCustomWord({ ...cw, imageUrl: localImg });
+      const spoken = resolveWordText(cw, language);
+      if (spoken) void prefetchCustomAudio(spoken, language, 'Child');
+    }
+    const refreshed = await getAllWords();
+    setWords(refreshed);
+  }, [deviceId, language]);
+
+  useEffect(() => {
+    if (!deviceId) return;
+    return subscribeToCustomWordsChanges(deviceId, () => {
+      void syncRemoteCustomCards();
+    });
+  }, [deviceId, syncRemoteCustomCards]);
+
   const loadDatabase = async () => {
     setLoading(true);
     await initDB();
+    const persistedFavs = useAACStore.getState().favoriteWordIds;
+    if (persistedFavs.length > 0) {
+      await setDbFavoriteWordIds(persistedFavs);
+    }
     const data = await getAllWords();
     setWords(data);
+
+    // Non-blocking background pull of Parent-added custom cards (offline-safe).
+    void syncRemoteCustomCards();
     // Favorites are the child's fastest access, so an install that already has
     // some opens on that tab instead of "Semua". Only decided ONCE per mount —
     // a later reload must never yank the child off the tab they chose.
@@ -684,21 +739,33 @@ export default function ChildAACScreen() {
     const nameEn = activeLang === 'en' ? label : (pendingEn || label);
     const nameZh = activeLang === 'zh' ? label : (pendingZh || label);
     const nameMs = activeLang === 'ms' ? label : (pendingMs || label);
+    const wordId = `custom_${Date.now()}`;
+    const permanentUri = await persistLocalCardImage(pendingImageUri, wordId);
     const newWord: AACWord = {
-      id: Date.now().toString(),
+      id: wordId,
       word_id: nameId,
       word_en: nameEn,
       word_zh: nameZh,
       word_ms: nameMs,
-      imageUrl: pendingImageUri,
+      imageUrl: permanentUri,
       categoryId: pendingCategory,
-      isCustom: true
+      isCustom: true,
+      isFavorite: pendingAutoFav,
     };
 
     await addCustomWord(newWord);
-    await loadDatabase();
+    const refreshed = await getAllWords();
+    setWords(refreshed);
+    if (pendingAutoFav) {
+      const nextIds = refreshed.filter((w) => w.isFavorite).map((w) => w.id);
+      prevSyncedFavKey.current = nextIds.join(',');
+      setFavoriteWordIds(nextIds);
+      setVocabLevel('custom');
+      syncSettings({ vocabLevel: 'custom', favoriteWordIds: nextIds });
+    }
     setShowAutoTagConfirm(false);
     setPendingImageUri(null);
+    setPendingAutoFav(true);
     hapticNotification(Haptics.NotificationFeedbackType.Success);
     Toast.show({ type: 'success', text1: t('common.success'), text2: t('aac.toastCardAdded', { name: label }), position: 'top' });
 
@@ -753,7 +820,16 @@ export default function ChildAACScreen() {
     if (selectedWord.isCustom) {
       void syncCustomWordToCloud({ ...selectedWord, isFavorite: nextFav }, deviceId);
     }
-    await loadDatabase();
+    const refreshed = await getAllWords();
+    setWords(refreshed);
+    const nextIds = refreshed.filter((w) => w.isFavorite).map((w) => w.id);
+    prevSyncedFavKey.current = nextIds.join(',');
+    setFavoriteWordIds(nextIds);
+    setVocabLevel(nextIds.length === 0 ? 'all' : 'custom');
+    syncSettings({
+      vocabLevel: nextIds.length === 0 ? 'all' : 'custom',
+      favoriteWordIds: nextIds,
+    });
     hapticNotification(Haptics.NotificationFeedbackType.Success);
     Toast.show({
       type: 'success',
@@ -1186,6 +1262,17 @@ export default function ChildAACScreen() {
                     </TouchableOpacity>
                   );
                 })}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, marginBottom: 4 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155', flex: 1 }}>
+                  Tampilkan juga di Tab Favorit ⭐
+                </Text>
+                <Switch
+                  value={pendingAutoFav}
+                  onValueChange={setPendingAutoFav}
+                  trackColor={{ false: '#E2E8F0', true: '#0B2545' }}
+                  thumbColor="#FFFFFF"
+                />
               </View>
               <View style={styles.editActions}>
                 <TouchableOpacity style={styles.cancelBtn} onPress={handleCancelAutoTag}>

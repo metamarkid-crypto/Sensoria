@@ -12,6 +12,10 @@ import {
   MAX_OUTBOX_ATTEMPTS,
   queueCloudOp,
 } from './sqlite';
+import {
+  uploadCustomCardImage,
+  deleteRemoteCustomCardImage,
+} from '../media/customCardMedia';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -144,8 +148,27 @@ const replayCloudOp = async (op: string, payload: any): Promise<'done' | 'retry'
       return error ? 'retry' : 'done';
     }
     case 'custom_words.upsert': {
-      const { error } = await supabase.from('custom_words').upsert(payload, { onConflict: 'id' });
-      return error ? 'retry' : 'done';
+      const nextPayload = { ...payload };
+      if (
+        typeof nextPayload.image_url === 'string' &&
+        nextPayload.image_url.startsWith('file://') &&
+        nextPayload.child_device_id &&
+        nextPayload.id
+      ) {
+        const uploadedUrl = await uploadCustomCardImage(
+          nextPayload.image_url,
+          nextPayload.child_device_id,
+          nextPayload.id,
+        );
+        if (!uploadedUrl) return 'retry';
+        nextPayload.image_url = uploadedUrl;
+      }
+      const { error } = await supabase.from('custom_words').upsert(nextPayload, { onConflict: 'id' });
+      if (error) return 'retry';
+      if (nextPayload.child_device_id) {
+        void publishCustomWordsChanged(nextPayload.child_device_id);
+      }
+      return 'done';
     }
     case 'custom_words.delete': {
       let query = supabase.from('custom_words').delete().eq('id', payload.id);
@@ -154,7 +177,12 @@ const replayCloudOp = async (op: string, payload: any): Promise<'done' | 'retry'
       }
       const { error } = await query;
       if (error?.code === '42501') return 'drop';
-      return error ? 'retry' : 'done';
+      if (error) return 'retry';
+      if (payload.child_device_id) {
+        void deleteRemoteCustomCardImage(payload.child_device_id, payload.id);
+        void publishCustomWordsChanged(payload.child_device_id);
+      }
+      return 'done';
     }
     case 'subscriptions.ensure_trial': {
       if (!payload?.child_device_id) return 'drop';
@@ -261,10 +289,45 @@ export const flushCloudOps = async (): Promise<number> => {
   return done;
 };
 
+const customWordsChannelName = (childDeviceId: string) => `custom_words:${childDeviceId}`;
+
 /**
- * Cloud backup for a custom card (fire-and-forget — the UI never awaits this).
- * Writes into `custom_words` keyed on the device; a tampered client can only
- * ever touch its own rows.
+ * Notify the paired Parent/Child device immediately when custom cards change.
+ */
+export const publishCustomWordsChanged = async (childDeviceId: string | null): Promise<void> => {
+  if (!isSupabaseConfigured || !childDeviceId) return;
+  try {
+    const ch = supabase.channel(customWordsChannelName(childDeviceId));
+    await ch.httpSend('custom-words-changed', { ts: Date.now() });
+    void supabase.removeChannel(ch);
+  } catch {
+    /* non-fatal — reconnect fetch handles missed broadcasts */
+  }
+};
+
+/**
+ * Listen for remote custom card additions/edits/deletions from the paired device.
+ */
+export const subscribeToCustomWordsChanges = (
+  childDeviceId: string | null,
+  onChange: () => void,
+): (() => void) => {
+  if (!isSupabaseConfigured || !childDeviceId) return () => {};
+  const ch = supabase
+    .channel(customWordsChannelName(childDeviceId))
+    .on('broadcast', { event: 'custom-words-changed' }, () => {
+      onChange();
+    })
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(ch);
+  };
+};
+
+/**
+ * Cloud backup & cross-device sync for a custom card (fire-and-forget — UI never blocks).
+ * Uploads local `file://` photos to VPS HTTPS storage first so the paired device can
+ * download & cache them offline. If offline, queues in `cloud_outbox` for automatic replay.
  */
 export const syncCustomWordToCloud = async (
   word: AACWord,
@@ -276,6 +339,26 @@ export const syncCustomWordToCloud = async (
   }
   if (!deviceId) return; // unlinked device — SQLite alone is the source of truth
 
+  let imageUrlForCloud: string | null = word.imageUrl ?? null;
+  if (imageUrlForCloud && imageUrlForCloud.startsWith('file://')) {
+    const uploadedUrl = await uploadCustomCardImage(imageUrlForCloud, deviceId, word.id);
+    if (!uploadedUrl) {
+      await queueCloudOp('custom_words.upsert', {
+        id: word.id,
+        child_device_id: deviceId,
+        word_id: word.word_id,
+        word_en: word.word_en ?? null,
+        word_zh: word.word_zh,
+        word_ms: word.word_ms ?? null,
+        image_url: imageUrlForCloud,
+        category_id: word.categoryId,
+        is_favorite: word.isFavorite ? 1 : 0,
+      });
+      return;
+    }
+    imageUrlForCloud = uploadedUrl;
+  }
+
   const payload = {
     id: word.id,
     child_device_id: deviceId,
@@ -283,7 +366,7 @@ export const syncCustomWordToCloud = async (
     word_en: word.word_en ?? null,
     word_zh: word.word_zh,
     word_ms: word.word_ms ?? null,
-    image_url: word.imageUrl ?? null,
+    image_url: imageUrlForCloud,
     category_id: word.categoryId,
     is_favorite: word.isFavorite ? 1 : 0,
   };
@@ -294,9 +377,39 @@ export const syncCustomWordToCloud = async (
 
   if (error) {
     console.error('[CustomWords] cloud sync failed (queued for replay):', error);
-    // Custom cards + their favorite flag are REAL user data — same offline
-    // queue treatment as messages/location history.
     await queueCloudOp('custom_words.upsert', payload);
+  } else {
+    void publishCustomWordsChanged(deviceId);
+  }
+};
+
+/**
+ * Pull custom cards for `childDeviceId` from Supabase `custom_words`.
+ * Returns `null` on offline/transport error so callers never wipe local rows.
+ */
+export const fetchCloudCustomWords = async (
+  childDeviceId: string | null,
+): Promise<AACWord[] | null> => {
+  if (!isSupabaseConfigured || !childDeviceId) return null;
+  try {
+    const { data, error } = await supabase
+      .from('custom_words')
+      .select('id, word_id, word_en, word_zh, word_ms, image_url, category_id, is_favorite')
+      .eq('child_device_id', childDeviceId);
+    if (error || !data) return null;
+    return data.map((row: any) => ({
+      id: String(row.id),
+      word_id: String(row.word_id || ''),
+      word_en: row.word_en || undefined,
+      word_zh: String(row.word_zh || row.word_id || ''),
+      word_ms: row.word_ms || undefined,
+      imageUrl: String(row.image_url || ''),
+      categoryId: String(row.category_id || 'noun'),
+      isCustom: true,
+      isFavorite: Boolean(row.is_favorite),
+    }));
+  } catch {
+    return null;
   }
 };
 
@@ -322,6 +435,9 @@ export const deleteCustomWordFromCloud = async (
   if (error) {
     console.warn('[CustomWords] cloud delete failed (queued for replay):', error.message);
     await queueCloudOp('custom_words.delete', { id: wordId, child_device_id: deviceId });
+  } else {
+    void deleteRemoteCustomCardImage(deviceId, wordId);
+    void publishCustomWordsChanged(deviceId);
   }
 
   // A card added OFFLINE sits in the outbox as `custom_words.upsert`. Without

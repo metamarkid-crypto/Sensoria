@@ -39,15 +39,20 @@ export const SYNCED_SETTING_KEYS = [
   'calmButtonEnabled',
   'hapticFeedbackEnabled',
   'keepScreenAwake',
+  'language',
+  'vocabLevel',
+  'favoriteWordIds',
 ] as const;
 
 export type SyncedSettingKey = (typeof SYNCED_SETTING_KEYS)[number];
-export type SettingValue = string | number | boolean;
+export type SettingValue = string | number | boolean | string[];
 export type SettingsRecord = Partial<Record<SyncedSettingKey, SettingValue>>;
 
 const ENUM_VALUES: Partial<Record<SyncedSettingKey, readonly string[]>> = {
   cardSize: ['S', 'M', 'L', 'XL'],
   textSize: ['A-', 'A', 'A+'],
+  language: ['id', 'en', 'zh', 'ms'],
+  vocabLevel: ['basic', 'moderate', 'custom', 'all'],
 };
 
 const NUMBER_RANGES: Partial<Record<SyncedSettingKey, readonly [number, number]>> = {
@@ -72,6 +77,7 @@ const BOOLEAN_KEYS: readonly SyncedSettingKey[] = [
 ];
 
 const STRING_KEYS: readonly SyncedSettingKey[] = ['selectedVoice'];
+const STRING_ARRAY_KEYS: readonly SyncedSettingKey[] = ['favoriteWordIds'];
 
 /** Coerce one raw value against the rules for `key`; undefined = reject. */
 function coerce(key: SyncedSettingKey, value: unknown): SettingValue | undefined {
@@ -99,6 +105,19 @@ function coerce(key: SyncedSettingKey, value: unknown): SettingValue | undefined
       : undefined;
   }
 
+  if (STRING_ARRAY_KEYS.includes(key)) {
+    if (!Array.isArray(value) || value.length > 500) return undefined;
+    const cleaned: string[] = [];
+    const seen = new Set<string>();
+    for (const item of value) {
+      if (typeof item === 'string' && item.length > 0 && item.length <= 80 && !seen.has(item)) {
+        seen.add(item);
+        cleaned.push(item);
+      }
+    }
+    return cleaned;
+  }
+
   return undefined;
 }
 
@@ -119,6 +138,18 @@ export function sanitizeSettingsPatch(raw: unknown): SettingsRecord {
   return clean;
 }
 
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 /**
  * Keep only the keys whose value actually differs from `current` — the diff
  * that decides whether a state write (and a re-render) is needed at all.
@@ -130,7 +161,7 @@ export function diffSettingsPatch(
   const changed: SettingsRecord = {};
   for (const key of SYNCED_SETTING_KEYS) {
     if (!(key in patch)) continue;
-    if (patch[key] === current[key]) continue;
+    if (valuesEqual(patch[key], current[key])) continue;
     changed[key] = patch[key];
   }
   return changed;

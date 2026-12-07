@@ -214,6 +214,10 @@ export interface AACState {
   hapticFeedbackEnabled: boolean;
   keepScreenAwake: boolean;
 
+  // Vocabulary & Favorites Sync (Parent <-> Child)
+  vocabLevel: 'basic' | 'moderate' | 'custom' | 'all';
+  favoriteWordIds: string[];
+
   // App Content (Offline-First)
   aboutContent: AboutContent | null;
 
@@ -276,6 +280,8 @@ export interface AACState {
   setCalmButtonEnabled: (status: boolean) => void;
   setHapticFeedbackEnabled: (status: boolean) => void;
   setKeepScreenAwake: (status: boolean) => void;
+  setVocabLevel: (level: 'basic' | 'moderate' | 'custom' | 'all') => void;
+  setFavoriteWordIds: (ids: string[]) => void;
   
   setAboutContent: (content: AboutContent) => void;
   addCustomQuickReply: (text: string) => void;
@@ -336,6 +342,28 @@ const INITIAL_PREMIUM = (): PremiumState => ({
 const evaluateGate = (raw: PersistedPremium, role: UserRole) =>
   evaluateAccess({ ...raw, loaded: true }, role as EntitlementRole, Date.now());
 
+const DEFAULT_QUICK_REPLIES_BY_LANG: Record<AppLanguage, string[]> = {
+  id: ['Mama di sini', 'Tunggu sebentar ya', 'Makan dulu yuk'],
+  en: ['Mom is here', 'Wait a moment', "Let's eat first"],
+  ms: ['Mama di sini', 'Tunggu sekejap ya', 'Makan dulu jom'],
+  zh: ['妈妈在这里', '等一下哦', '先吃饭吧'],
+};
+
+const translateDefaultQuickReplies = (replies: string[], language: AppLanguage): string[] => {
+  const allDefaultSets = Object.values(DEFAULT_QUICK_REPLIES_BY_LANG);
+  const targetDefaults = DEFAULT_QUICK_REPLIES_BY_LANG[language] || DEFAULT_QUICK_REPLIES_BY_LANG.id;
+  const updated = replies.map((reply) => {
+    for (const setArr of allDefaultSets) {
+      const idx = setArr.indexOf(reply);
+      if (idx !== -1 && targetDefaults[idx]) {
+        return targetDefaults[idx];
+      }
+    }
+    return reply;
+  });
+  return Array.from(new Set(updated));
+};
+
 export const useAACStore = create<AACState>()(
   persist(
     (set, get) => ({
@@ -364,6 +392,8 @@ export const useAACStore = create<AACState>()(
       calmButtonEnabled: true,
       hapticFeedbackEnabled: true,
       keepScreenAwake: true,
+      vocabLevel: 'custom',
+      favoriteWordIds: [],
       
       aboutContent: null,
       customQuickReplies: ['Mama di sini', 'Tunggu sebentar ya', 'Makan dulu yuk'],
@@ -377,31 +407,10 @@ export const useAACStore = create<AACState>()(
       
       setHasSeenOnboarding: (status) => set({ hasSeenOnboarding: status }),
       setRole: (role) => set({ role }),
-      setLanguage: (language) => set((state) => {
-        const defaultsByLang: Record<'id' | 'en' | 'zh' | 'ms', string[]> = {
-          id: ['Mama di sini', 'Tunggu sebentar ya', 'Makan dulu yuk'],
-          en: ['Mom is here', 'Wait a moment', "Let's eat first"],
-          ms: ['Mama di sini', 'Tunggu sekejap ya', 'Makan dulu jom'],
-          zh: ['妈妈在这里', '等一下哦', '先吃饭吧'],
-        };
-        const allDefaultSets = Object.values(defaultsByLang);
-        const targetDefaults = defaultsByLang[language] || defaultsByLang.id;
-        // Translate any built-in default quick replies to the newly selected
-        // language while preserving every custom quick reply added by the parent.
-        const updatedReplies = state.customQuickReplies.map((reply) => {
-          for (const setArr of allDefaultSets) {
-            const idx = setArr.indexOf(reply);
-            if (idx !== -1 && targetDefaults[idx]) {
-              return targetDefaults[idx];
-            }
-          }
-          return reply;
-        });
-        return {
-          language,
-          customQuickReplies: Array.from(new Set(updatedReplies)),
-        };
-      }),
+      setLanguage: (language) => set((state) => ({
+        language,
+        customQuickReplies: translateDefaultQuickReplies(state.customQuickReplies, language),
+      })),
       setChildProfile: (childProfile) => set({ childProfile }),
       setDeviceId: (deviceId) => set({ deviceId }),
       setPairingCode: (pairingCode) => set({ pairingCode }),
@@ -429,6 +438,8 @@ export const useAACStore = create<AACState>()(
       setCalmButtonEnabled: (status) => set({ calmButtonEnabled: status }),
       setHapticFeedbackEnabled: (status) => set({ hapticFeedbackEnabled: status }),
       setKeepScreenAwake: (status) => set({ keepScreenAwake: status }),
+      setVocabLevel: (vocabLevel) => set({ vocabLevel }),
+      setFavoriteWordIds: (favoriteWordIds) => set({ favoriteWordIds }),
       
       applySettingsPatch: (patch) => {
         const current = get();
@@ -441,6 +452,14 @@ export const useAACStore = create<AACState>()(
         if (Object.keys(applied).length === 0) return applied;
         set((state) => ({
           ...applied,
+          ...(applied.language
+            ? {
+                customQuickReplies: translateDefaultQuickReplies(
+                  state.customQuickReplies,
+                  applied.language as AppLanguage,
+                ),
+              }
+            : {}),
           childProfile: state.childProfile
             ? {
                 ...state.childProfile,

@@ -359,11 +359,60 @@ export const updateWord = async (id: string, updates: Partial<AACWord>) => {
 // just a filter (WHERE is_favorite = 1), not a physical location.
 
 export const setWordFavorite = async (id: string, favorite: boolean): Promise<void> => {
+  await ensureDB();
   if (!db) return;
   await db.runAsync('UPDATE aac_words SET is_favorite = ? WHERE id = ?', [
     favorite ? 1 : 0,
     id,
   ]);
+};
+
+export const getFavoriteWordIds = async (): Promise<string[]> => {
+  await ensureDB();
+  if (!db) return [];
+  const rows = await db.getAllAsync<{ id: string }>(
+    'SELECT id FROM aac_words WHERE is_favorite = 1',
+  );
+  return rows.map((r) => r.id);
+};
+
+export const setFavoriteWordIds = async (ids: string[]): Promise<void> => {
+  await ensureDB();
+  if (!db) return;
+  const dbo = db;
+  await dbo.withTransactionAsync(async () => {
+    await dbo.runAsync('UPDATE aac_words SET is_favorite = 0');
+    for (const id of ids) {
+      await dbo.runAsync('UPDATE aac_words SET is_favorite = 1 WHERE id = ?', [id]);
+    }
+  });
+};
+
+export const upsertCustomWord = async (word: AACWord): Promise<void> => {
+  await ensureDB();
+  if (!db) return;
+  await db.runAsync(
+    `INSERT INTO aac_words (id, word_id, word_en, word_zh, word_ms, imageUrl, categoryId, isCustom, is_favorite)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       word_id = excluded.word_id,
+       word_en = COALESCE(excluded.word_en, aac_words.word_en),
+       word_zh = excluded.word_zh,
+       word_ms = COALESCE(excluded.word_ms, aac_words.word_ms),
+       imageUrl = excluded.imageUrl,
+       categoryId = excluded.categoryId,
+       is_favorite = excluded.is_favorite`,
+    [
+      word.id,
+      word.word_id,
+      word.word_en ?? null,
+      word.word_zh ?? word.word_id,
+      word.word_ms ?? null,
+      word.imageUrl ?? '',
+      word.categoryId ?? 'noun',
+      word.isFavorite ? 1 : 0,
+    ],
+  );
 };
 
 /**

@@ -10,6 +10,7 @@ import UserProfileScreen from '../screens/UserProfileScreen';
 import AppearanceSettingsScreen from '../screens/AppearanceSettingsScreen';
 import VoiceSettingsScreen from '../screens/VoiceSettingsScreen';
 import AccessibilitySettingsScreen from '../screens/AccessibilitySettingsScreen';
+import ParentVocabularyScreen from '../screens/parent/ParentVocabularyScreen';
 import AboutScreen from '../screens/AboutScreen';
 import PaywallScreen from '../screens/PaywallScreen';
 import ParentBioScreen from '../screens/ParentBioScreen';
@@ -66,6 +67,7 @@ export default function AppNavigator() {
             <Stack.Screen name="AppearanceSettings" component={AppearanceSettingsScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="VoiceSettings" component={VoiceSettingsScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="AccessibilitySettings" component={AccessibilitySettingsScreen} options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="ParentVocabulary" component={ParentVocabularyScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="AboutScreen" component={AboutScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="Paywall" component={PaywallScreen} options={{ presentation: 'modal' }} />
           </>

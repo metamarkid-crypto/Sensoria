@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { LANGUAGES, useTranslation } from '../../i18n';
+import { useSettingsSync } from '../../hooks/useSettingsSync';
+import { triggerVoicePackSync } from '../../services/ai/audioManager';
 
 interface Props {
   visible: boolean;
@@ -8,14 +10,18 @@ interface Props {
 }
 
 /**
- * Shared quad-lingual picker for the settings rows. Renders the same options
- * as the Role Selection globe modal, with a light haptic on selection.
+ * Shared quad-lingual picker for the settings rows. Syncs the chosen language
+ * bidirectionally between Parent and Child devices via the settings mirror
+ * and triggers background download of the chosen language's voice pack.
  */
 export default function LanguagePickerModal({ visible, onClose }: Props) {
   const { language, setLanguage, t } = useTranslation();
+  const { syncSettings } = useSettingsSync();
 
   const handleSelect = (code: typeof language) => {
     setLanguage(code);
+    syncSettings({ language: code });
+    triggerVoicePackSync();
     onClose();
   };
 

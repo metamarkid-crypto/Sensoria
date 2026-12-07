@@ -462,11 +462,18 @@ export default function ParentHomeScreen() {
             <Text style={[styles.gridText, { color: '#4F46E5' }]} numberOfLines={1}>{t('home.appearance')}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.gridItem} onPress={() => setComingSoonVisible(true)}>
+          <TouchableOpacity style={styles.gridItem} onPress={() => navigation.navigate('ParentVocabulary')}>
             <View style={[styles.gridIconBox, { backgroundColor: '#DCFCE7' }]}>
-              <FontAwesome5 name="puzzle-piece" size={20} color="#16A34A" />
+              <FontAwesome5 name="book-open" size={20} color="#16A34A" />
             </View>
-            <Text style={[styles.gridText, { color: '#16A34A' }]} numberOfLines={1}>{t('home.vocabRoutines')}</Text>
+            <Text style={[styles.gridText, { color: '#16A34A' }]} numberOfLines={1} adjustsFontSizeToFit>Kosakata</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.gridItem} onPress={() => setComingSoonVisible(true)}>
+            <View style={[styles.gridIconBox, { backgroundColor: '#FEF3C7' }]}>
+              <FontAwesome5 name="calendar-check" size={20} color="#D97706" />
+            </View>
+            <Text style={[styles.gridText, { color: '#D97706' }]} numberOfLines={1} adjustsFontSizeToFit>Rutinitas</Text>
           </TouchableOpacity>
 
         </View>
@@ -901,24 +908,25 @@ const styles = StyleSheet.create({
   },
   grid: {
     flexDirection: 'row',
+    flexWrap: 'nowrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 4,
+    gap: 8,
   },
   gridItem: {
+    flex: 1,
     alignItems: 'center',
-    width: '24%', // 4 items per row
   },
   gridIconBox: {
-    width: 54,
-    height: 54,
+    width: 52,
+    height: 52,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 8,
   },
   gridText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: 'bold',
     textAlign: 'center',
   },
