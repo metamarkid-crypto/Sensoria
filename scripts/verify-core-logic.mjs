@@ -453,6 +453,144 @@ check('referral: rejects empty or invalid input',
   null,
 );
 
+// ── 10. Tahap 2: Visual Schedule Routines (4 languages) ─────────────────────
+const routinesMod = loadTsModule('src/data/routines.ts');
+check('routines: 6 default templates present', routinesMod.DEFAULT_ROUTINES.length, 6);
+check(
+  'routines: resolveRoutineTitle quad-lingual',
+  {
+    id: routinesMod.resolveRoutineTitle(routinesMod.DEFAULT_ROUTINES[0], 'id'),
+    en: routinesMod.resolveRoutineTitle(routinesMod.DEFAULT_ROUTINES[0], 'en'),
+    ms: routinesMod.resolveRoutineTitle(routinesMod.DEFAULT_ROUTINES[0], 'ms'),
+    zh: routinesMod.resolveRoutineTitle(routinesMod.DEFAULT_ROUTINES[0], 'zh'),
+  },
+  {
+    id: 'Rutinitas Pagi',
+    en: 'Morning Routine',
+    ms: 'Rutin Pagi',
+    zh: '早晨日常',
+  },
+);
+
+// ── 11. Tahap 3: Clinical Child Profile, Age, Deep Analytics & PDF HTML ─────
+const fixedNow = new Date(2026, 11, 8); // 2026-12-08
+check('computeChronologicalAge: Indonesian exact years+months',
+  profileMod.computeChronologicalAge('2020-05-14', 'id', fixedNow),
+  '6 tahun 6 bulan',
+);
+check('computeChronologicalAge: English exact years+months',
+  profileMod.computeChronologicalAge('2020-05-14', 'en', fixedNow),
+  '6 yrs 6 mos',
+);
+check('computeChronologicalAge: Chinese exact years+months',
+  profileMod.computeChronologicalAge('2020-05-14', 'zh', fixedNow),
+  '6岁6个月',
+);
+check('computeChronologicalAge: rejects invalid calendar date (Feb 30)',
+  profileMod.computeChronologicalAge('2020-02-30', 'id', fixedNow),
+  null,
+);
+check('computeChronologicalAge: rejects future birth date',
+  profileMod.computeChronologicalAge('2028-01-01', 'id', fixedNow),
+  null,
+);
+
+const clinicalBuilt = profileMod.buildChildProfileFromRow(
+  {
+    full_name: 'Budi Santoso',
+    nickname: 'Budi',
+    settings: {
+      childProfileGender: 'Boy',
+      clinicalProfile: {
+        birthDate: '2020-05-14',
+        communicationProfile: 'autism_aac',
+        therapistOrSchool: 'Klinik Harapan',
+        therapyNotes: 'Fokus 2 kata',
+      },
+    },
+  },
+  null,
+  'dev-budi',
+);
+check('buildChildProfileFromRow: surfaces clinicalProfile fields', {
+  birthDate: clinicalBuilt.birthDate,
+  communicationProfile: clinicalBuilt.communicationProfile,
+  therapistOrSchool: clinicalBuilt.therapistOrSchool,
+  therapyNotes: clinicalBuilt.therapyNotes,
+}, {
+  birthDate: '2020-05-14',
+  communicationProfile: 'autism_aac',
+  therapistOrSchool: 'Klinik Harapan',
+  therapyNotes: 'Fokus 2 kata',
+});
+
+const wordCatMap = analyticsMod.buildWordCategoryMap([
+  { word_id: 'makan', word_en: 'eat', categoryId: 'food' },
+  { word_id: 'minum', word_en: 'drink', categoryId: 'food' },
+  { word_id: 'senang', word_en: 'happy', categoryId: 'emotion' },
+]);
+const deepReport = analyticsMod.computeTherapyReport(
+  [
+    { sender_role: 'Child', text_content: 'makan minum', timestamp: fixedNow.getTime() },
+    { sender_role: 'Child', text_content: 'senang', timestamp: fixedNow.getTime() },
+    { sender_role: 'Parent', text_content: 'oke nak', timestamp: fixedNow.getTime() },
+  ],
+  {
+    previousRows: [
+      { sender_role: 'Child', text_content: 'makan', timestamp: fixedNow.getTime() - 86400000 },
+    ],
+    wordCategoryMap: wordCatMap,
+    routineHistory: [
+      { routineTitle: 'Rutinitas Pagi', completedAt: fixedNow.getTime() },
+      { routineTitle: 'Rutinitas Lama', completedAt: fixedNow.getTime() - 99 * 86400000 },
+    ],
+    rangeStart: fixedNow.getTime() - 86400000,
+  },
+);
+check('computeTherapyReport: deep analytics + trend + category + routine adherence', {
+  totalMessages: deepReport.totalMessages,
+  childMessages: deepReport.childMessages,
+  mlu: deepReport.mlu,
+  topCat: deepReport.categoryDistribution[0]?.categoryId,
+  routinesCompleted: deepReport.routinesCompleted,
+  childDeltaPct: deepReport.trend?.childMessagesDeltaPct,
+}, {
+  totalMessages: 3,
+  childMessages: 2,
+  mlu: 1.5,
+  topCat: 'food',
+  routinesCompleted: 1,
+  childDeltaPct: 100,
+});
+
+const pdfMod = loadTsModule('src/services/report/therapyReportPdf.ts', {
+  'expo-print': { printToFileAsync: async () => ({ uri: 'file:///tmp/test.pdf' }) },
+  'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async () => {} },
+  '../../utils/childProfileHelpers': profileMod,
+});
+const htmlOut = pdfMod.buildTherapyReportHtml({
+  childProfile: {
+    ...clinicalBuilt,
+    therapistOrSchool: 'Klinik <script>alert(1)</script>',
+  },
+  fallbackChildName: 'Anak',
+  rangeLabel: '7 Hari',
+  generatedDate: '8 Desember 2026',
+  language: 'id',
+  report: deepReport,
+});
+check('buildTherapyReportHtml: contains child name, age, KPI, and escapes HTML XSS', {
+  hasChildName: htmlOut.includes('Budi Santoso'),
+  hasEscapedScript: htmlOut.includes('&lt;script&gt;alert(1)&lt;/script&gt;'),
+  noRawScript: !htmlOut.includes('<script>'),
+  hasRoutine: htmlOut.includes('Rutinitas Pagi'),
+}, {
+  hasChildName: true,
+  hasEscapedScript: true,
+  noRawScript: true,
+  hasRoutine: true,
+});
+
 console.log(
   failures === 0
     ? `\nALL ${passed} CORE LOGIC & PRE-RELEASE ASSET CHECKS PASS`

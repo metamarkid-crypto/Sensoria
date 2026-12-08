@@ -58,6 +58,7 @@ import { playTTS, prefetchCustomAudio } from '../../services/ai/audioManager';
 import { useTranslation, type TranslationKey } from '../../i18n';
 import { hapticImpact, hapticNotification } from '../../utils/haptics';
 import * as Haptics from 'expo-haptics';
+import ReorderableFavoriteList from '../../components/vocab/ReorderableFavoriteList';
 
 const CATEGORY_LABEL_KEYS: Record<string, TranslationKey> = {
   pronoun: 'aac.catPronoun',
@@ -122,6 +123,7 @@ export default function ParentVocabularyScreen() {
     childProfile,
     vocabLevel,
     setVocabLevel,
+    favoriteWordIds,
     setFavoriteWordIds,
   } = useAACStore();
   const { syncSettings } = useSettingsSync();
@@ -239,18 +241,36 @@ export default function ParentVocabularyScreen() {
     );
     setWords(nextWords);
 
-    const nextIds = nextWords.filter((w) => w.isFavorite).map((w) => w.id);
-    setVocabLevel(nextIds.length === 0 ? 'all' : 'custom');
-    setFavoriteWordIds(nextIds);
+    // Preserve the parent's custom drag order when adding/removing a favorite.
+    const validFavIds = new Set(nextWords.filter((w) => w.isFavorite).map((w) => w.id));
+    const ordered = favoriteWordIds.filter((id) => validFavIds.has(id));
+    for (const id of validFavIds) {
+      if (!ordered.includes(id)) ordered.push(id);
+    }
+
+    setVocabLevel(ordered.length === 0 ? 'all' : 'custom');
+    setFavoriteWordIds(ordered);
     syncSettings({
-      vocabLevel: nextIds.length === 0 ? 'all' : 'custom',
-      favoriteWordIds: nextIds,
+      vocabLevel: ordered.length === 0 ? 'all' : 'custom',
+      favoriteWordIds: ordered,
     });
 
     if (word.isCustom && childDeviceId) {
       void syncCustomWordToCloud({ ...word, isFavorite: nextFav }, childDeviceId);
     }
   };
+
+  const handleReorderFavorites = useCallback(
+    (nextOrderedIds: string[]) => {
+      setVocabLevel('custom');
+      setFavoriteWordIds(nextOrderedIds);
+      syncSettings({
+        vocabLevel: 'custom',
+        favoriteWordIds: nextOrderedIds,
+      });
+    },
+    [setVocabLevel, setFavoriteWordIds, syncSettings],
+  );
 
   const handleDeleteCustom = (word: AACWord) => {
     const label = resolveWordText(word, language);
@@ -358,7 +378,7 @@ export default function ParentVocabularyScreen() {
 
   const filteredWords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return words.filter((w) => {
+    const list = words.filter((w) => {
       if (selectedFilter === 'favorit' && !w.isFavorite) return false;
       if (selectedFilter === 'custom' && !w.isCustom) return false;
       if (
@@ -373,7 +393,18 @@ export default function ParentVocabularyScreen() {
       const haystack = `${w.word_id} ${w.word_en || ''} ${w.word_ms || ''} ${w.word_zh || ''}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [words, selectedFilter, searchQuery]);
+    if (selectedFilter === 'favorit' && favoriteWordIds.length > 0) {
+      const orderMap = new Map(favoriteWordIds.map((id, idx) => [id, idx]));
+      return list.slice().sort((a, b) => {
+        const ai = orderMap.has(a.id) ? (orderMap.get(a.id) as number) : Number.MAX_SAFE_INTEGER;
+        const bi = orderMap.has(b.id) ? (orderMap.get(b.id) as number) : Number.MAX_SAFE_INTEGER;
+        return ai - bi;
+      });
+    }
+    return list;
+  }, [words, selectedFilter, searchQuery, favoriteWordIds]);
+
+  const isReorderableFavorites = selectedFilter === 'favorit' && !searchQuery.trim();
 
   const genderForImage = childProfile?.gender === 'Boy' ? 'boy' : 'girl';
 
@@ -554,6 +585,19 @@ export default function ParentVocabularyScreen() {
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color="#0B2545" />
         </View>
+      ) : isReorderableFavorites ? (
+        <ReorderableFavoriteList
+          items={filteredWords}
+          language={language}
+          genderForImage={genderForImage}
+          getCategoryLabel={getCategoryLabel}
+          badgeCustomText={t('vocab.badgeCustom')}
+          emptyText={t('vocab.empty')}
+          onReorder={handleReorderFavorites}
+          onPlayVoice={(label) => void playTTS(label, language, 'Child')}
+          onToggleFavorite={(w) => void handleToggleFavorite(w)}
+          onDeleteCustom={handleDeleteCustom}
+        />
       ) : (
         <FlatList
           data={filteredWords}

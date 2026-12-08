@@ -1,0 +1,754 @@
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import type { TherapyReport } from '../db/analytics';
+import type { AppLanguage, ChildCommunicationProfile, ChildProfile } from '../../store/useAACStore';
+import {
+  computeChronologicalAge,
+  formatBirthDateDisplay,
+} from '../../utils/childProfileHelpers';
+
+export interface PdfReportParams {
+  childProfile: ChildProfile;
+  fallbackChildName: string;
+  rangeLabel: string;
+  generatedDate: string;
+  language: AppLanguage;
+  report: TherapyReport;
+}
+
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const PDF_LABELS: Record<
+  AppLanguage,
+  {
+    reportTitle: string;
+    reportSubtitle: string;
+    period: string;
+    exportedAt: string;
+    childIdentity: string;
+    fullName: string;
+    nickname: string;
+    gender: string;
+    boy: string;
+    girl: string;
+    birthDate: string;
+    age: string;
+    commProfile: string;
+    therapist: string;
+    notes: string;
+    kpiInteractions: string;
+    kpiChildUtterances: string;
+    kpiUniqueWords: string;
+    kpiMlu: string;
+    kpiMluUnit: string;
+    activeDays: string;
+    parentResponses: string;
+    peakHours: string;
+    routinesDone: string;
+    categorySection: string;
+    topWordsSection: string;
+    routinesSection: string;
+    insightsSection: string;
+    noData: string;
+    wordCol: string;
+    freqCol: string;
+    disclaimer: string;
+    commLabels: Record<ChildCommunicationProfile, string>;
+    catLabels: Record<string, string>;
+  }
+> = {
+  id: {
+    reportTitle: 'LAPORAN PERKEMBANGAN KOMUNIKASI AAC',
+    reportSubtitle: 'Ringkasan Analisis Klinis untuk Orang Tua & Terapis Wicara',
+    period: 'Periode',
+    exportedAt: 'Tanggal Ekspor',
+    childIdentity: 'Identitas Anak & Informasi Terapi',
+    fullName: 'Nama Lengkap',
+    nickname: 'Panggilan',
+    gender: 'Jenis Kelamin',
+    boy: 'Laki-laki',
+    girl: 'Perempuan',
+    birthDate: 'Tanggal Lahir',
+    age: 'Usia Kronologis',
+    commProfile: 'Profil Komunikasi',
+    therapist: 'Terapis / Sekolah',
+    notes: 'Fokus / Catatan Terapi',
+    kpiInteractions: 'Total Interaksi',
+    kpiChildUtterances: 'Kalimat Anak',
+    kpiUniqueWords: 'Kosakata Unik',
+    kpiMlu: 'Rata-rata MLU',
+    kpiMluUnit: 'kata/kalimat',
+    activeDays: 'Hari Aktif',
+    parentResponses: 'Balasan Orang Tua',
+    peakHours: 'Jam Paling Aktif',
+    routinesDone: 'Rutinitas Selesai',
+    categorySection: 'Distribusi Kategori Kosakata',
+    topWordsSection: 'Top 10 Kata Paling Sering Dipakai',
+    routinesSection: 'Kepatuhan Rutinitas Visual (Visual Schedule)',
+    insightsSection: 'Ringkasan Observasi Klinis Otomatis',
+    noData: 'Belum ada data tercatat pada periode ini.',
+    wordCol: 'Kata',
+    freqCol: 'Frekuensi',
+    disclaimer:
+      'Laporan ini dihasilkan otomatis oleh Aplikasi Sensoria AAC (aacsensoria.id) sebagai data pendukung evaluasi klinis oleh terapis wicara atau tenaga profesional.',
+    commLabels: {
+      non_verbal: 'Non-Verbal',
+      minimally_verbal: 'Minimal Verbal',
+      speech_delay: 'Speech Delay',
+      autism_aac: 'Autisme / AAC',
+      other: 'Lainnya',
+    },
+    catLabels: {
+      pronoun: 'Kata Ganti',
+      verb: 'Kata Kerja',
+      noun: 'Benda',
+      emotion: 'Perasaan',
+      social: 'Sosial',
+      body: 'Tubuh',
+      number: 'Angka',
+      people: 'Orang',
+      food: 'Makanan',
+      place: 'Tempat',
+      time: 'Waktu',
+      animal: 'Hewan',
+      clothing: 'Pakaian',
+      color: 'Warna',
+      question: 'Tanya',
+      grammar: 'Tata Bahasa',
+    },
+  },
+  en: {
+    reportTitle: 'AAC COMMUNICATION PROGRESS REPORT',
+    reportSubtitle: 'Clinical Analytics Summary for Parents & Speech-Language Pathologists',
+    period: 'Period',
+    exportedAt: 'Export Date',
+    childIdentity: 'Child Profile & Therapy Details',
+    fullName: 'Full Name',
+    nickname: 'Nickname',
+    gender: 'Gender',
+    boy: 'Boy',
+    girl: 'Girl',
+    birthDate: 'Date of Birth',
+    age: 'Chronological Age',
+    commProfile: 'Communication Profile',
+    therapist: 'Therapist / School',
+    notes: 'Therapy Focus / Notes',
+    kpiInteractions: 'Total Interactions',
+    kpiChildUtterances: 'Child Utterances',
+    kpiUniqueWords: 'Unique Vocabulary',
+    kpiMlu: 'Mean Length (MLU)',
+    kpiMluUnit: 'words/utterance',
+    activeDays: 'Active Days',
+    parentResponses: 'Parent Responses',
+    peakHours: 'Peak Activity Window',
+    routinesDone: 'Routines Completed',
+    categorySection: 'Vocabulary Category Distribution',
+    topWordsSection: 'Top 10 Most Frequently Used Words',
+    routinesSection: 'Visual Schedule Adherence',
+    insightsSection: 'Automated Clinical Observations',
+    noData: 'No recorded data for this period yet.',
+    wordCol: 'Word',
+    freqCol: 'Frequency',
+    disclaimer:
+      'This report was automatically generated by Sensoria AAC (aacsensoria.id) to support clinical evaluation by licensed speech-language pathologists and educators.',
+    commLabels: {
+      non_verbal: 'Non-Verbal',
+      minimally_verbal: 'Minimally Verbal',
+      speech_delay: 'Speech Delay',
+      autism_aac: 'Autism / AAC',
+      other: 'Other',
+    },
+    catLabels: {
+      pronoun: 'Pronouns',
+      verb: 'Actions / Verbs',
+      noun: 'Objects',
+      emotion: 'Emotions',
+      social: 'Social',
+      body: 'Body',
+      number: 'Numbers',
+      people: 'People',
+      food: 'Food & Drink',
+      place: 'Places',
+      time: 'Time',
+      animal: 'Animals',
+      clothing: 'Clothing',
+      color: 'Colors',
+      question: 'Questions',
+      grammar: 'Grammar',
+    },
+  },
+  ms: {
+    reportTitle: 'LAPORAN PERKEMBANGAN KOMUNIKASI AAC',
+    reportSubtitle: 'Ringkasan Analisis Klinikal untuk Ibu Bapa & Terapis Pertuturan',
+    period: 'Tempoh',
+    exportedAt: 'Tarikh Eksport',
+    childIdentity: 'Identiti Anak & Maklumat Terapi',
+    fullName: 'Nama Penuh',
+    nickname: 'Nama Panggilan',
+    gender: 'Jantina',
+    boy: 'Lelaki',
+    girl: 'Perempuan',
+    birthDate: 'Tarikh Lahir',
+    age: 'Umur Kronologi',
+    commProfile: 'Profil Komunikasi',
+    therapist: 'Terapis / Sekolah',
+    notes: 'Fokus / Catatan Terapi',
+    kpiInteractions: 'Jumlah Interaksi',
+    kpiChildUtterances: 'Ayat Anak',
+    kpiUniqueWords: 'Kosa Kata Unik',
+    kpiMlu: 'Purata MLU',
+    kpiMluUnit: 'kata/ayat',
+    activeDays: 'Hari Aktif',
+    parentResponses: 'Balasan Ibu Bapa',
+    peakHours: 'Waktu Paling Aktif',
+    routinesDone: 'Rutin Selesai',
+    categorySection: 'Taburan Kategori Kosa Kata',
+    topWordsSection: '10 Kata Paling Kerap Digunakan',
+    routinesSection: 'Pematuhan Jadual Visual (Rutin)',
+    insightsSection: 'Ringkasan Pemerhatian Klinikal Automatik',
+    noData: 'Tiada data direkodkan bagi tempoh ini.',
+    wordCol: 'Kata',
+    freqCol: 'Kekerapan',
+    disclaimer:
+      'Laporan ini dijana secara automatik oleh Aplikasi Sensoria AAC (aacsensoria.id) sebagai bahan sokongan penilaian klinikal oleh terapis pertuturan bertauliah.',
+    commLabels: {
+      non_verbal: 'Bukan Verbal',
+      minimally_verbal: 'Minimal Verbal',
+      speech_delay: 'Lewat Pertuturan',
+      autism_aac: 'Autisme / AAC',
+      other: 'Lain-lain',
+    },
+    catLabels: {
+      pronoun: 'Kata Ganti',
+      verb: 'Kata Kerja',
+      noun: 'Benda',
+      emotion: 'Perasaan',
+      social: 'Sosial',
+      body: 'Badan',
+      number: 'Nombor',
+      people: 'Orang',
+      food: 'Makanan',
+      place: 'Tempat',
+      time: 'Masa',
+      animal: 'Haiwan',
+      clothing: 'Pakaian',
+      color: 'Warna',
+      question: 'Soalan',
+      grammar: 'Tatabahasa',
+    },
+  },
+  zh: {
+    reportTitle: 'AAC 沟通进展临床分析报告',
+    reportSubtitle: '供家长与言语治疗师参考的综合分析摘要',
+    period: '统计周期',
+    exportedAt: '导出日期',
+    childIdentity: '儿童资料与康复信息',
+    fullName: '姓名',
+    nickname: '昵称',
+    gender: '性别',
+    boy: '男孩',
+    girl: '女孩',
+    birthDate: '出生日期',
+    age: '实际年龄',
+    commProfile: '沟通特征',
+    therapist: '治疗师 / 机构',
+    notes: '训练重点 / 备注',
+    kpiInteractions: '总互动次数',
+    kpiChildUtterances: '儿童表达句数',
+    kpiUniqueWords: '独立词汇量',
+    kpiMlu: '平均句长 (MLU)',
+    kpiMluUnit: '词/句',
+    activeDays: '活跃天数',
+    parentResponses: '家长回应次数',
+    peakHours: '最活跃时段',
+    routinesDone: '完成日常次数',
+    categorySection: '词汇分类分布',
+    topWordsSection: '最常用词汇 Top 10',
+    routinesSection: '视觉日程（日常）完成情况',
+    insightsSection: '自动临床观察摘要',
+    noData: '该统计周期内暂无记录数据。',
+    wordCol: '词汇',
+    freqCol: '使用次数',
+    disclaimer:
+      '本报告由 Sensoria AAC 应用 (aacsensoria.id) 自动生成，仅作为言语治疗师及专业人员临床评估的辅助参考数据。',
+    commLabels: {
+      non_verbal: '无口语',
+      minimally_verbal: '少量口语',
+      speech_delay: '言语迟缓',
+      autism_aac: '孤独症 / AAC',
+      other: '其他',
+    },
+    catLabels: {
+      pronoun: '代词',
+      verb: '动词',
+      noun: '物品',
+      emotion: '情绪',
+      social: '社交',
+      body: '身体',
+      number: '数字',
+      people: '人物',
+      food: '食物',
+      place: '地点',
+      time: '时间',
+      animal: '动物',
+      clothing: '衣物',
+      color: '颜色',
+      question: '疑问词',
+      grammar: '语法',
+    },
+  },
+};
+
+function renderTrendBadge(delta: number | null, suffix = '%'): string {
+  if (delta === null) return '';
+  if (delta > 0) {
+    return `<span class="trend trend-up">▲ +${delta}${suffix}</span>`;
+  }
+  if (delta < 0) {
+    return `<span class="trend trend-down">▼ ${delta}${suffix}</span>`;
+  }
+  return `<span class="trend trend-flat">• 0${suffix}</span>`;
+}
+
+function buildInsights(
+  report: TherapyReport,
+  lang: AppLanguage,
+  catLabels: Record<string, string>,
+): string[] {
+  const items: string[] = [];
+  const topCat = report.categoryDistribution[0];
+  const topCatName = topCat ? catLabels[topCat.categoryId] || topCat.categoryId : null;
+
+  if (lang === 'en') {
+    if (report.childMessages > 0) {
+      items.push(
+        `Child initiated <strong>${report.childMessages}</strong> AAC utterances using <strong>${report.uniqueWords}</strong> unique words (MLU: <strong>${report.mlu}</strong> words/utterance).`,
+      );
+    }
+    if (topCat && topCatName) {
+      items.push(
+        `Dominant vocabulary category was <strong>${esc(topCatName)}</strong> (${topCat.pct}% of categorized words).`,
+      );
+    }
+    if (report.peakWindow) {
+      items.push(
+        `Peak communication engagement occurred between <strong>${esc(report.peakWindow)}</strong>.`,
+      );
+    }
+    if (report.routinesCompleted > 0) {
+      items.push(
+        `Completed <strong>${report.routinesCompleted}</strong> visual schedule routine session(s) during this period.`,
+      );
+    }
+  } else if (lang === 'zh') {
+    if (report.childMessages > 0) {
+      items.push(
+        `儿童主动发起了 <strong>${report.childMessages}</strong> 次 AAC 表达，使用了 <strong>${report.uniqueWords}</strong> 个独立词汇（平均句长 MLU：<strong>${report.mlu}</strong>）。`,
+      );
+    }
+    if (topCat && topCatName) {
+      items.push(
+        `最主要的表达词汇类别为 <strong>${esc(topCatName)}</strong>（占已分类词汇的 ${topCat.pct}%）。`,
+      );
+    }
+    if (report.peakWindow) {
+      items.push(`最活跃的沟通时段集中在 <strong>${esc(report.peakWindow)}</strong>。`);
+    }
+    if (report.routinesCompleted > 0) {
+      items.push(`本周期共完成 <strong>${report.routinesCompleted}</strong> 次视觉日常流程。`);
+    }
+  } else {
+    // Indonesian & Malay
+    if (report.childMessages > 0) {
+      items.push(
+        `Anak menginisiasi <strong>${report.childMessages}</strong> kalimat komunikasi AAC dengan <strong>${report.uniqueWords}</strong> kosakata unik (MLU: <strong>${report.mlu}</strong> kata/kalimat).`,
+      );
+    }
+    if (topCat && topCatName) {
+      items.push(
+        `Kategori kosakata paling dominan adalah <strong>${esc(topCatName)}</strong> (${topCat.pct}% dari kata terklasifikasi).`,
+      );
+    }
+    if (report.peakWindow) {
+      items.push(
+        `Waktu komunikasi paling aktif tercatat pada rentang pukul <strong>${esc(report.peakWindow)}</strong>.`,
+      );
+    }
+    if (report.routinesCompleted > 0) {
+      items.push(
+        `Anak menyelesaikan <strong>${report.routinesCompleted}</strong> sesi rutinitas visual (Visual Schedule) pada periode ini.`,
+      );
+    }
+  }
+  return items;
+}
+
+export function buildTherapyReportHtml(params: PdfReportParams): string {
+  const { childProfile, fallbackChildName, rangeLabel, generatedDate, language, report } = params;
+  const L = PDF_LABELS[language] ?? PDF_LABELS.id;
+
+  const fullName =
+    childProfile?.fullName ||
+    childProfile?.full_name ||
+    childProfile?.nickname ||
+    fallbackChildName;
+  const nickname = childProfile?.nickname || '-';
+  const genderLabel = childProfile?.gender === 'Girl' ? L.girl : L.boy;
+  const birthDateDisplay = formatBirthDateDisplay(childProfile?.birthDate) || '-';
+  const ageDisplay = computeChronologicalAge(childProfile?.birthDate, language) || '-';
+  const commProfileLabel = childProfile?.communicationProfile
+    ? L.commLabels[childProfile.communicationProfile]
+    : '-';
+  const therapistDisplay = childProfile?.therapistOrSchool || '-';
+  const notesDisplay = childProfile?.therapyNotes || '';
+
+  const maxWordCount = Math.max(...report.topWords.map((w) => w.count), 1);
+  const insights = buildInsights(report, language, L.catLabels);
+
+  const categoryRowsHtml =
+    report.categoryDistribution.length > 0
+      ? report.categoryDistribution
+          .map((item) => {
+            const label = L.catLabels[item.categoryId] || item.categoryId;
+            return `
+              <div class="bar-row">
+                <div class="bar-label">${esc(label)}</div>
+                <div class="bar-track">
+                  <div class="bar-fill" style="width: ${Math.max(item.pct, 4)}%;"></div>
+                </div>
+                <div class="bar-val">${item.pct}% (${item.count})</div>
+              </div>
+            `;
+          })
+          .join('')
+      : `<p class="empty-note">${esc(L.noData)}</p>`;
+
+  const topWordsHtml =
+    report.topWords.length > 0
+      ? `<table class="words-table">
+          <thead>
+            <tr>
+              <th style="width:36px;">#</th>
+              <th>${esc(L.wordCol)}</th>
+              <th style="width:48%;">${esc(L.freqCol)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${report.topWords
+              .map((w, idx) => {
+                const widthPct = Math.max(Math.round((w.count / maxWordCount) * 100), 8);
+                return `
+                  <tr>
+                    <td class="rank">${idx + 1}</td>
+                    <td class="word-cell">${esc(w.word)}</td>
+                    <td>
+                      <div class="mini-bar-wrap">
+                        <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${widthPct}%;"></div></div>
+                        <span class="mini-bar-num">${w.count}×</span>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>`
+      : `<p class="empty-note">${esc(L.noData)}</p>`;
+
+  const routineHtml =
+    report.routineBreakdown.length > 0
+      ? `<div class="routine-chips">
+          ${report.routineBreakdown
+            .map(
+              (r) =>
+                `<div class="routine-chip"><strong>${esc(r.routineTitle)}</strong> <span>${r.count}×</span></div>`,
+            )
+            .join('')}
+        </div>`
+      : `<p class="empty-note">${esc(L.noData)}</p>`;
+
+  const insightsHtml =
+    insights.length > 0
+      ? `<ul class="insights-list">${insights.map((i) => `<li>${i}</li>`).join('')}</ul>`
+      : `<p class="empty-note">${esc(L.noData)}</p>`;
+
+  return `<!DOCTYPE html>
+<html lang="${esc(language)}">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    @page { margin: 16mm 14mm; size: A4; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #0F172A;
+      background: #FFFFFF;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .header {
+      background: linear-gradient(135deg, #11427B 0%, #0D6E8A 100%);
+      color: #FFFFFF;
+      border-radius: 14px;
+      padding: 18px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .brand { font-size: 11px; font-weight: 800; letter-spacing: 1.4px; color: #7DD3FC; text-transform: uppercase; margin-bottom: 4px; }
+    .header h1 { font-size: 18px; font-weight: 900; letter-spacing: 0.3px; }
+    .header .sub { font-size: 11px; color: #E0F2FE; margin-top: 3px; }
+    .header-meta { text-align: right; font-size: 11px; color: #E0F2FE; }
+    .header-meta strong { color: #FFFFFF; }
+
+    .section {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      page-break-inside: avoid;
+    }
+    .section-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #11427B;
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+      border-bottom: 1.5px solid #F1F5F9;
+    }
+    .profile-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+    }
+    .profile-item {
+      width: 30%;
+      min-width: 140px;
+    }
+    .profile-item .lbl { font-size: 10px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.4px; }
+    .profile-item .val { font-size: 12.5px; font-weight: 700; color: #0F172A; margin-top: 2px; }
+    .notes-box {
+      margin-top: 10px;
+      background: #F8FAFC;
+      border-left: 3px solid #00B5B8;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      color: #334155;
+    }
+
+    .kpi-grid {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .kpi-card {
+      flex: 1;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .kpi-label { font-size: 10.5px; font-weight: 700; color: #64748B; }
+    .kpi-value { font-size: 22px; font-weight: 900; color: #11427B; margin: 4px 0 2px; }
+    .kpi-unit { font-size: 10px; font-weight: 600; color: #64748B; }
+    .trend {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      margin-top: 4px;
+    }
+    .trend-up { background: #DCFCE7; color: #15803D; }
+    .trend-down { background: #FEE2E2; color: #B91C1C; }
+    .trend-flat { background: #E2E8F0; color: #475569; }
+
+    .secondary-strip {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .sec-pill {
+      flex: 1;
+      background: #F0FDFA;
+      border: 1px solid #CCFBF1;
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .sec-pill .k { font-size: 10.5px; font-weight: 700; color: #0F766E; }
+    .sec-pill .v { font-size: 12.5px; font-weight: 900; color: #11427B; }
+
+    .two-col {
+      display: flex;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .two-col > .section {
+      flex: 1;
+      margin-bottom: 0;
+    }
+
+    .bar-row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 7px;
+      gap: 8px;
+    }
+    .bar-label { width: 88px; font-size: 11px; font-weight: 700; color: #334155; }
+    .bar-track { flex: 1; height: 10px; background: #F1F5F9; border-radius: 5px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #00B5B8, #11427B); border-radius: 5px; }
+    .bar-val { width: 62px; text-align: right; font-size: 10.5px; font-weight: 700; color: #475569; }
+
+    .words-table { width: 100%; border-collapse: collapse; }
+    .words-table th { text-align: left; font-size: 10px; color: #64748B; text-transform: uppercase; padding-bottom: 6px; border-bottom: 1px solid #E2E8F0; }
+    .words-table td { padding: 5px 0; border-bottom: 1px solid #F1F5F9; font-size: 11.5px; }
+    .words-table .rank { font-weight: 800; color: #94A3B8; }
+    .words-table .word-cell { font-weight: 800; color: #0F172A; text-transform: capitalize; }
+    .mini-bar-wrap { display: flex; align-items: center; gap: 6px; }
+    .mini-bar-track { flex: 1; height: 8px; background: #F1F5F9; border-radius: 4px; overflow: hidden; }
+    .mini-bar-fill { height: 100%; background: #0EA5E9; border-radius: 4px; }
+    .mini-bar-num { width: 32px; text-align: right; font-size: 11px; font-weight: 700; color: #334155; }
+
+    .routine-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .routine-chip {
+      background: #FEF3C7;
+      border: 1px solid #FDE68A;
+      color: #92400E;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11.5px;
+    }
+    .routine-chip span { font-weight: 900; margin-left: 4px; color: #B45309; }
+
+    .insights-list { padding-left: 18px; }
+    .insights-list li { margin-bottom: 5px; color: #1E293B; font-size: 11.5px; }
+    .empty-note { color: #94A3B8; font-style: italic; font-size: 11.5px; }
+
+    .footer {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #E2E8F0;
+      font-size: 9.5px;
+      color: #64748B;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">SENSORIA AAC</div>
+      <h1>${esc(L.reportTitle)}</h1>
+      <div class="sub">${esc(L.reportSubtitle)}</div>
+    </div>
+    <div class="header-meta">
+      <div>${esc(L.period)}: <strong>${esc(rangeLabel)}</strong></div>
+      <div style="margin-top:3px;">${esc(L.exportedAt)}: <strong>${esc(generatedDate)}</strong></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">${esc(L.childIdentity)}</div>
+    <div class="profile-grid">
+      <div class="profile-item"><div class="lbl">${esc(L.fullName)}</div><div class="val">${esc(fullName)}</div></div>
+      <div class="profile-item"><div class="lbl">${esc(L.nickname)}</div><div class="val">${esc(nickname)}</div></div>
+      <div class="profile-item"><div class="lbl">${esc(L.gender)}</div><div class="val">${esc(genderLabel)}</div></div>
+      <div class="profile-item"><div class="lbl">${esc(L.birthDate)}</div><div class="val">${esc(birthDateDisplay)}</div></div>
+      <div class="profile-item"><div class="lbl">${esc(L.age)}</div><div class="val">${esc(ageDisplay)}</div></div>
+      <div class="profile-item"><div class="lbl">${esc(L.commProfile)}</div><div class="val">${esc(commProfileLabel)}</div></div>
+      <div class="profile-item" style="width:100%;"><div class="lbl">${esc(L.therapist)}</div><div class="val">${esc(therapistDisplay)}</div></div>
+    </div>
+    ${notesDisplay ? `<div class="notes-box"><strong>${esc(L.notes)}:</strong> ${esc(notesDisplay)}</div>` : ''}
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">${esc(L.kpiInteractions)}</div>
+      <div class="kpi-value">${report.totalMessages}</div>
+      ${renderTrendBadge(report.trend?.messagesDeltaPct ?? null, '%')}
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${esc(L.kpiChildUtterances)}</div>
+      <div class="kpi-value">${report.childMessages}</div>
+      ${renderTrendBadge(report.trend?.childMessagesDeltaPct ?? null, '%')}
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${esc(L.kpiUniqueWords)}</div>
+      <div class="kpi-value">${report.uniqueWords}</div>
+      ${renderTrendBadge(report.trend?.uniqueWordsDeltaPct ?? null, '%')}
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${esc(L.kpiMlu)}</div>
+      <div class="kpi-value">${report.mlu}</div>
+      <div class="kpi-unit">${esc(L.kpiMluUnit)}</div>
+      ${renderTrendBadge(report.trend?.mluDelta ?? null, '')}
+    </div>
+  </div>
+
+  <div class="secondary-strip">
+    <div class="sec-pill"><span class="k">${esc(L.activeDays)}</span><span class="v">${report.activeDays}</span></div>
+    <div class="sec-pill"><span class="k">${esc(L.parentResponses)}</span><span class="v">${report.parentResponses}</span></div>
+    <div class="sec-pill"><span class="k">${esc(L.peakHours)}</span><span class="v">${esc(report.peakWindow || '-')}</span></div>
+    <div class="sec-pill"><span class="k">${esc(L.routinesDone)}</span><span class="v">${report.routinesCompleted}</span></div>
+  </div>
+
+  <div class="two-col">
+    <div class="section">
+      <div class="section-title">${esc(L.categorySection)}</div>
+      ${categoryRowsHtml}
+    </div>
+    <div class="section">
+      <div class="section-title">${esc(L.topWordsSection)}</div>
+      ${topWordsHtml}
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">${esc(L.routinesSection)}</div>
+    ${routineHtml}
+  </div>
+
+  <div class="section">
+    <div class="section-title">${esc(L.insightsSection)}</div>
+    ${insightsHtml}
+  </div>
+
+  <div class="footer">${esc(L.disclaimer)}</div>
+</body>
+</html>`;
+}
+
+export async function exportTherapyReportPdf(
+  params: PdfReportParams & { dialogTitle: string },
+): Promise<{ uri: string; shared: boolean }> {
+  const html = buildTherapyReportHtml(params);
+  const { uri } = await Print.printToFileAsync({
+    html,
+    base64: false,
+  });
+
+  const canShare = await Sharing.isAvailableAsync();
+  if (canShare) {
+    await Sharing.shareAsync(uri, {
+      mimeType: 'application/pdf',
+      dialogTitle: params.dialogTitle,
+      UTI: 'com.adobe.pdf',
+    });
+    return { uri, shared: true };
+  }
+
+  return { uri, shared: false };
+}

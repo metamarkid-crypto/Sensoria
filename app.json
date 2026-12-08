@@ -102,6 +102,7 @@
           "project": "sensoria-aac"
         }
       ],
+      "expo-sharing",
       "./plugins/withPlayInstallReferrer.js"
     ],
     "newArchEnabled": false,

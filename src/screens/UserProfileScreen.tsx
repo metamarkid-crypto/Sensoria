@@ -6,21 +6,47 @@ import { useNavigation } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
 import { supabase } from '../services/db/supabase';
 import { logger } from '../utils/logger';
-import { useAACStore, resolveChildDeviceId } from '../store/useAACStore';
+import {
+  useAACStore,
+  resolveChildDeviceId,
+  type ChildCommunicationProfile,
+} from '../store/useAACStore';
 import { queueCloudOp } from '../services/db/sqlite';
-import { useTranslation } from '../i18n';
-import { normalizeChildGender, buildChildProfileFromRow } from '../utils/childProfileHelpers';
+import { useTranslation, type TranslationKey } from '../i18n';
+import {
+  normalizeChildGender,
+  normalizeBirthDate,
+  computeChronologicalAge,
+  buildChildProfileFromRow,
+} from '../utils/childProfileHelpers';
+
+const COMM_PROFILE_OPTIONS: ReadonlyArray<{
+  id: ChildCommunicationProfile;
+  labelKey: TranslationKey;
+}> = [
+  { id: 'non_verbal', labelKey: 'profile.commNonVerbal' },
+  { id: 'minimally_verbal', labelKey: 'profile.commMinVerbal' },
+  { id: 'speech_delay', labelKey: 'profile.commSpeechDelay' },
+  { id: 'autism_aac', labelKey: 'profile.commAutismAac' },
+  { id: 'other', labelKey: 'profile.commOther' },
+];
 
 export default function UserProfileScreen() {
   const navigation = useNavigation<any>();
   const { t } = useTranslation();
-  const { childProfile, setChildProfile } = useAACStore();
+  const { childProfile, setChildProfile, language } = useAACStore();
   const role = useAACStore((state) => state.role);
   const deviceId = useAACStore((state) => state.deviceId);
 
   const [fullName, setFullName] = useState('');
   const [nickname, setNickname] = useState('');
   const [gender, setGender] = useState<'Boy' | 'Girl'>('Boy');
+  const [birthDay, setBirthDay] = useState('');
+  const [birthMonth, setBirthMonth] = useState('');
+  const [birthYear, setBirthYear] = useState('');
+  const [commProfile, setCommProfile] = useState<ChildCommunicationProfile | undefined>(undefined);
+  const [therapistOrSchool, setTherapistOrSchool] = useState('');
+  const [therapyNotes, setTherapyNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -29,8 +55,45 @@ export default function UserProfileScreen() {
       setNickname(childProfile.nickname || '');
       // SAFEGUARD 3: Ensure we strictly read the normalized gender + JSONB payload
       setGender(normalizeChildGender(childProfile.gender, childProfile.settings));
+
+      const rawBirth =
+        childProfile.birthDate || childProfile.settings?.clinicalProfile?.birthDate;
+      const validBirth = normalizeBirthDate(rawBirth);
+      if (validBirth) {
+        const [y, m, d] = validBirth.split('-');
+        setBirthYear(y);
+        setBirthMonth(m);
+        setBirthDay(d);
+      } else {
+        setBirthYear('');
+        setBirthMonth('');
+        setBirthDay('');
+      }
+
+      setCommProfile(
+        childProfile.communicationProfile ||
+          childProfile.settings?.clinicalProfile?.communicationProfile,
+      );
+      setTherapistOrSchool(
+        childProfile.therapistOrSchool ||
+          childProfile.settings?.clinicalProfile?.therapistOrSchool ||
+          '',
+      );
+      setTherapyNotes(
+        childProfile.therapyNotes ||
+          childProfile.settings?.clinicalProfile?.therapyNotes ||
+          '',
+      );
     }
   }, [childProfile]);
+
+  const anyBirthPart = Boolean(birthDay.trim() || birthMonth.trim() || birthYear.trim());
+  const assembledBirthIso =
+    birthYear.trim().length === 4 && birthMonth.trim().length >= 1 && birthDay.trim().length >= 1
+      ? `${birthYear.trim()}-${birthMonth.trim().padStart(2, '0')}-${birthDay.trim().padStart(2, '0')}`
+      : undefined;
+  const validatedBirthIso = normalizeBirthDate(assembledBirthIso);
+  const liveAgeLabel = computeChronologicalAge(validatedBirthIso, language);
 
   const handleSave = async () => {
     if (!fullName.trim() || !nickname.trim()) {
@@ -38,57 +101,64 @@ export default function UserProfileScreen() {
       return;
     }
 
+    if (anyBirthPart && !validatedBirthIso) {
+      Toast.show({
+        type: 'error',
+        text1: t('common.error'),
+        text2: t('profile.invalidBirthDate'),
+      });
+      return;
+    }
+
     setIsSaving(true);
     try {
-      // childProfile.device_id is the canonical target, but profiles written
-      // by Onboarding / recovery historically carried NO device id — the old
-      // strict check turned that into a hard 'Device ID tidak ditemukan'
-      // failure on every save. Resolve flexibly instead: on the CHILD device
-      // the store's own deviceId is always a valid fallback, and a plain
-      // upsert (not update) heals a missing remote row in the same write.
       const targetDeviceId = resolveChildDeviceId(childProfile, deviceId, role);
       if (!targetDeviceId) throw new Error(t('profile.deviceIdMissing'));
 
-      // SAFEGUARD 3: Strict Gender Payload
-      const updatedSettings = { ...(childProfile?.settings || {}), childProfileGender: gender };
+      const clinicalProfile = {
+        ...(validatedBirthIso ? { birthDate: validatedBirthIso } : {}),
+        ...(commProfile ? { communicationProfile: commProfile } : {}),
+        ...(therapistOrSchool.trim() ? { therapistOrSchool: therapistOrSchool.trim() } : {}),
+        ...(therapyNotes.trim() ? { therapyNotes: therapyNotes.trim() } : {}),
+      };
 
-      // Upsert = UPDATE on conflict: heals a wiped/missing child_profiles row
-      // (this is also the first write that backfills childProfile.device_id).
+      // SAFEGUARD 3: Strict Gender Payload + optional clinicalProfile in JSONB
+      const updatedSettings = {
+        ...(childProfile?.settings || {}),
+        childProfileGender: gender,
+        clinicalProfile,
+      };
+
       const profilePayload = {
         device_id: targetDeviceId,
-        full_name: fullName,
-        nickname: nickname,
-        settings: updatedSettings
+        full_name: fullName.trim(),
+        nickname: nickname.trim(),
+        settings: updatedSettings,
       };
       const { error } = await supabase
         .from('child_profiles')
         .upsert(profilePayload);
 
-      // Update Zustand FIRST and unconditionally — the local store is the
-      // source of truth for this device (offline-first). The failed-cloud
-      // path below queues a replay; UI must reflect the user's edit either way.
       setChildProfile(buildChildProfileFromRow(profilePayload, childProfile, targetDeviceId));
 
       if (error) {
-        // Offline-first: the profile edit is REAL user data — queue for replay
-        // and tell the user it landed locally, syncing later (NOT an error).
         await queueCloudOp('child_profiles.upsert', profilePayload);
         Toast.show({
           type: 'success',
           text1: t('profile.toastSaved'),
           text2: t('profile.toastSavedOfflineDesc'),
-          position: 'top'
+          position: 'top',
         });
       } else {
         Toast.show({
           type: 'success',
           text1: t('profile.toastSaved'),
           text2: t('profile.toastSavedDesc'),
-          position: 'top'
+          position: 'top',
         });
       }
       
-      setTimeout(() => navigation.goBack(), 1000);
+      setTimeout(() => navigation.goBack(), 900);
       
     } catch (err: any) {
       logger.logError(err, { action: 'save_user_profile', role });
@@ -120,16 +190,12 @@ export default function UserProfileScreen() {
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
         style={{ flex: 1 }}
       >
-        <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
+        <ScrollView style={styles.scrollView} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {/* Avatar Placeholder */}
           <View style={styles.avatarContainer}>
             <View style={styles.avatarPlaceholder}>
-              <Ionicons name={gender === 'Boy' ? 'person' : 'person-outline'} size={50} color="#94A3B8" />
-              <TouchableOpacity style={styles.editAvatarBtn}>
-                <Ionicons name="camera" size={16} color="#FFF" />
-              </TouchableOpacity>
+              <Text style={{ fontSize: 44 }}>{gender === 'Boy' ? '👦🏻' : '👧🏻'}</Text>
             </View>
-            <Text style={styles.avatarLabel}>{t('profile.changePhoto')}</Text>
           </View>
 
           {/* Form Fields */}
@@ -179,6 +245,114 @@ export default function UserProfileScreen() {
                 <Text style={{ fontSize: 32, marginBottom: 8 }}>👧🏻</Text>
                 <Text style={[styles.genderText, gender === 'Girl' && styles.genderTextActiveFemale]}>{t('profile.girl')}</Text>
               </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Clinical & Therapist Section (Optional) */}
+          <View style={styles.clinicalDivider} />
+          <View style={styles.clinicalHeader}>
+            <View style={styles.clinicalTitleRow}>
+              <Ionicons name="medkit-outline" size={18} color="#0D9488" />
+              <Text style={styles.clinicalTitle}>{t('profile.clinicalSection')}</Text>
+            </View>
+            <Text style={styles.clinicalHint}>{t('profile.clinicalHint')}</Text>
+          </View>
+
+          {/* Birth Date (DD / MM / YYYY) + Live Chronological Age */}
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>{t('profile.birthDate')}</Text>
+            <View style={styles.dateRow}>
+              <TextInput
+                style={[styles.dateInput, { flex: 1 }]}
+                value={birthDay}
+                onChangeText={(v) => setBirthDay(v.replace(/[^0-9]/g, '').slice(0, 2))}
+                placeholder={t('profile.birthDayPlaceholder')}
+                placeholderTextColor="#94A3B8"
+                keyboardType="number-pad"
+                maxLength={2}
+              />
+              <Text style={styles.dateSlash}>/</Text>
+              <TextInput
+                style={[styles.dateInput, { flex: 1 }]}
+                value={birthMonth}
+                onChangeText={(v) => setBirthMonth(v.replace(/[^0-9]/g, '').slice(0, 2))}
+                placeholder={t('profile.birthMonthPlaceholder')}
+                placeholderTextColor="#94A3B8"
+                keyboardType="number-pad"
+                maxLength={2}
+              />
+              <Text style={styles.dateSlash}>/</Text>
+              <TextInput
+                style={[styles.dateInput, { flex: 1.6 }]}
+                value={birthYear}
+                onChangeText={(v) => setBirthYear(v.replace(/[^0-9]/g, '').slice(0, 4))}
+                placeholder={t('profile.birthYearPlaceholder')}
+                placeholderTextColor="#94A3B8"
+                keyboardType="number-pad"
+                maxLength={4}
+              />
+            </View>
+            {liveAgeLabel ? (
+              <View style={styles.ageBadge}>
+                <Ionicons name="sparkles-outline" size={14} color="#0F766E" />
+                <Text style={styles.ageBadgeText}>
+                  {t('profile.ageCalculated', { age: liveAgeLabel })}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          {/* Communication Profile Chips */}
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>{t('profile.commProfile')}</Text>
+            <View style={styles.chipWrap}>
+              {COMM_PROFILE_OPTIONS.map((opt) => {
+                const active = commProfile === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setCommProfile(active ? undefined : opt.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {t(opt.labelKey)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Therapist / School / Clinic */}
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>{t('profile.therapistLabel')}</Text>
+            <View style={styles.inputContainer}>
+              <Ionicons name="school-outline" size={20} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                value={therapistOrSchool}
+                onChangeText={setTherapistOrSchool}
+                placeholder={t('profile.therapistPlaceholder')}
+                placeholderTextColor="#94A3B8"
+                maxLength={80}
+              />
+            </View>
+          </View>
+
+          {/* Therapy Focus / Notes */}
+          <View style={[styles.formGroup, { marginBottom: 36 }]}>
+            <Text style={styles.label}>{t('profile.notesLabel')}</Text>
+            <View style={[styles.inputContainer, { alignItems: 'flex-start', paddingVertical: 8 }]}>
+              <TextInput
+                style={[styles.input, { minHeight: 76, textAlignVertical: 'top', paddingVertical: 8 }]}
+                value={therapyNotes}
+                onChangeText={setTherapyNotes}
+                placeholder={t('profile.notesPlaceholder')}
+                placeholderTextColor="#94A3B8"
+                multiline
+                maxLength={240}
+              />
             </View>
           </View>
 
@@ -330,5 +504,93 @@ const styles = StyleSheet.create({
   },
   genderTextActiveFemale: {
     color: '#FF2A7A',
-  }
+  },
+  clinicalDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 8,
+    marginBottom: 20,
+  },
+  clinicalHeader: {
+    marginBottom: 18,
+  },
+  clinicalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  clinicalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  clinicalHint: {
+    fontSize: 13,
+    color: '#64748B',
+    lineHeight: 19,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dateInput: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1E293B',
+    textAlign: 'center',
+  },
+  dateSlash: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  ageBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: '#CCFBF1',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    marginTop: 10,
+  },
+  ageBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F766E',
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+  },
+  chipActive: {
+    backgroundColor: '#11427B',
+    borderColor: '#11427B',
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  chipTextActive: {
+    color: '#FFFFFF',
+  },
 });

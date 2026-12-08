@@ -17,6 +17,12 @@ import {
   type SettingsRecord,
   type SyncedSettingKey,
 } from './settingsMirror';
+import {
+  DEFAULT_ROUTINES,
+  type Routine,
+  type ActiveRoutineSession,
+  type RoutineCompletionRecord,
+} from '../data/routines';
 
 export {
   SYNCED_SETTING_KEYS,
@@ -29,12 +35,31 @@ export {
 export type UserRole = 'None' | 'Child' | 'Parent';
 /** Supported UI + AAC languages: Indonesia, English, Mandarin, Bahasa Melayu. */
 export type AppLanguage = 'id' | 'en' | 'zh' | 'ms';
+export type ChildCommunicationProfile =
+  | 'non_verbal'
+  | 'minimally_verbal'
+  | 'speech_delay'
+  | 'autism_aac'
+  | 'other';
+
+export interface ChildClinicalProfile {
+  /** ISO date YYYY-MM-DD */
+  birthDate?: string;
+  communicationProfile?: ChildCommunicationProfile;
+  therapistOrSchool?: string;
+  therapyNotes?: string;
+}
+
 export type ChildProfile = { 
   device_id?: string;
   fullName?: string; 
   full_name?: string;
   nickname: string; 
   gender?: 'Boy' | 'Girl';
+  birthDate?: string;
+  communicationProfile?: ChildCommunicationProfile;
+  therapistOrSchool?: string;
+  therapyNotes?: string;
   settings?: any;
 } | null;
 
@@ -218,6 +243,11 @@ export interface AACState {
   vocabLevel: 'basic' | 'moderate' | 'custom' | 'all';
   favoriteWordIds: string[];
 
+  // Visual Routines & Active Session Sync (Parent <-> Child)
+  routines: Routine[];
+  activeRoutineSession: ActiveRoutineSession | null;
+  routineHistory: RoutineCompletionRecord[];
+
   // App Content (Offline-First)
   aboutContent: AboutContent | null;
 
@@ -282,6 +312,9 @@ export interface AACState {
   setKeepScreenAwake: (status: boolean) => void;
   setVocabLevel: (level: 'basic' | 'moderate' | 'custom' | 'all') => void;
   setFavoriteWordIds: (ids: string[]) => void;
+  setRoutines: (routines: Routine[]) => void;
+  setActiveRoutineSession: (session: ActiveRoutineSession | null) => void;
+  addRoutineCompletion: (record: RoutineCompletionRecord) => void;
   
   setAboutContent: (content: AboutContent) => void;
   addCustomQuickReply: (text: string) => void;
@@ -394,6 +427,9 @@ export const useAACStore = create<AACState>()(
       keepScreenAwake: true,
       vocabLevel: 'custom',
       favoriteWordIds: [],
+      routines: DEFAULT_ROUTINES,
+      activeRoutineSession: null,
+      routineHistory: [],
       
       aboutContent: null,
       customQuickReplies: ['Mama di sini', 'Tunggu sebentar ya', 'Makan dulu yuk'],
@@ -440,6 +476,11 @@ export const useAACStore = create<AACState>()(
       setKeepScreenAwake: (status) => set({ keepScreenAwake: status }),
       setVocabLevel: (vocabLevel) => set({ vocabLevel }),
       setFavoriteWordIds: (favoriteWordIds) => set({ favoriteWordIds }),
+      setRoutines: (routines) => set({ routines }),
+      setActiveRoutineSession: (activeRoutineSession) => set({ activeRoutineSession }),
+      addRoutineCompletion: (record) => set((state) => ({
+        routineHistory: [record, ...(state.routineHistory || [])].slice(0, 100),
+      })),
       
       applySettingsPatch: (patch) => {
         const current = get();

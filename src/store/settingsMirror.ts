@@ -42,10 +42,12 @@ export const SYNCED_SETTING_KEYS = [
   'language',
   'vocabLevel',
   'favoriteWordIds',
+  'routines',
+  'activeRoutineSession',
 ] as const;
 
 export type SyncedSettingKey = (typeof SYNCED_SETTING_KEYS)[number];
-export type SettingValue = string | number | boolean | string[];
+export type SettingValue = string | number | boolean | string[] | object | object[] | null;
 export type SettingsRecord = Partial<Record<SyncedSettingKey, SettingValue>>;
 
 const ENUM_VALUES: Partial<Record<SyncedSettingKey, readonly string[]>> = {
@@ -81,6 +83,34 @@ const STRING_ARRAY_KEYS: readonly SyncedSettingKey[] = ['favoriteWordIds'];
 
 /** Coerce one raw value against the rules for `key`; undefined = reject. */
 function coerce(key: SyncedSettingKey, value: unknown): SettingValue | undefined {
+  // activeRoutineSession explicitly allows `null` (means no routine currently running).
+  if (key === 'activeRoutineSession') {
+    if (value === null) return null;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.routineId !== 'string' || !obj.routineId) return undefined;
+    const completed = Array.isArray(obj.completedStepIds)
+      ? obj.completedStepIds.filter((s): s is string => typeof s === 'string' && s.length > 0)
+      : [];
+    const startedAt = typeof obj.startedAt === 'number' && Number.isFinite(obj.startedAt)
+      ? obj.startedAt
+      : Date.now();
+    return { routineId: obj.routineId, completedStepIds: completed, startedAt };
+  }
+
+  if (key === 'routines') {
+    if (!Array.isArray(value) || value.length > 50) return undefined;
+    const valid = value.filter(
+      (r) =>
+        r &&
+        typeof r === 'object' &&
+        typeof (r as any).id === 'string' &&
+        typeof (r as any).title_id === 'string' &&
+        Array.isArray((r as any).steps),
+    ) as Record<string, unknown>[];
+    return valid;
+  }
+
   if (value === undefined || value === null) return undefined;
 
   const allowed = ENUM_VALUES[key];
@@ -140,12 +170,12 @@ export function sanitizeSettingsPatch(raw: unknown): SettingsRecord {
 
 function valuesEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (a[i] !== b[i]) return false;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    try {
+      return JSON.stringify(a) === JSON.stringify(b);
+    } catch {
+      return false;
     }
-    return true;
   }
   return false;
 }

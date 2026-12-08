@@ -13,6 +13,8 @@ import Toast from 'react-native-toast-message';
 import AACGrid from '../components/sensory/AACGrid';
 import SentenceStrip from '../components/sensory/SentenceStrip';
 import CalmModeModal from '../components/sensory/CalmModeModal';
+import ChildRoutineModal from '../components/routines/ChildRoutineModal';
+import { resolveStepLabel, type Routine } from '../data/routines';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
@@ -135,13 +137,64 @@ export default function ChildAACScreen() {
     calmButtonEnabled,
     keepScreenAwake,
     favoriteWordIds, setFavoriteWordIds, setVocabLevel,
+    routines, activeRoutineSession, setActiveRoutineSession, addRoutineCompletion,
     premium, webPaymentActive
   } = useAACStore();
   const { syncSettings } = useSettingsSync();
   const [showCalmMode, setShowCalmMode] = useState(false);
   const [calmParentNotified, setCalmParentNotified] = useState(false);
   const lastCalmNotifyRef = useRef<number>(0);
+  const [routineModalOpen, setRoutineModalOpen] = useState(false);
+  const lastOpenedRoutineStartRef = useRef<number | null>(null);
+  const finishedRoutineLocallyRef = useRef(false);
   const { t } = useTranslation();
+
+  // Resolve the currently active routine (if Parent started one)
+  const activeRoutine: Routine | null = activeRoutineSession
+    ? routines.find((r) => r.id === activeRoutineSession.routineId) ?? null
+    : null;
+  const activeRoutineCurrentStep = activeRoutine && activeRoutineSession
+    ? activeRoutine.steps.find((s) => !activeRoutineSession.completedStepIds.includes(s.id)) ?? null
+    : null;
+
+  // Auto-open ChildRoutineModal whenever Parent launches a new routine session
+  useEffect(() => {
+    if (activeRoutineSession?.startedAt) {
+      if (lastOpenedRoutineStartRef.current !== activeRoutineSession.startedAt) {
+        lastOpenedRoutineStartRef.current = activeRoutineSession.startedAt;
+        finishedRoutineLocallyRef.current = false;
+        setRoutineModalOpen(true);
+      }
+    } else if (!finishedRoutineLocallyRef.current) {
+      lastOpenedRoutineStartRef.current = null;
+      setRoutineModalOpen(false);
+    }
+  }, [activeRoutineSession]);
+
+  const handleCompleteRoutineStep = useCallback((stepId: string) => {
+    const sess = useAACStore.getState().activeRoutineSession;
+    if (!sess) return;
+    if (sess.completedStepIds.includes(stepId)) return;
+    const nextSession = {
+      ...sess,
+      completedStepIds: [...sess.completedStepIds, stepId],
+    };
+    setActiveRoutineSession(nextSession);
+    syncSettings({ activeRoutineSession: nextSession });
+  }, [setActiveRoutineSession, syncSettings]);
+
+  const handleFinishChildRoutine = useCallback((routine: Routine, title: string) => {
+    finishedRoutineLocallyRef.current = true;
+    addRoutineCompletion({
+      id: `rc_${Date.now()}`,
+      routineId: routine.id,
+      routineTitle: title,
+      completedAt: Date.now(),
+      totalSteps: routine.steps.length,
+    });
+    setActiveRoutineSession(null);
+    syncSettings({ activeRoutineSession: null });
+  }, [addRoutineCompletion, setActiveRoutineSession, syncSettings]);
 
   // Keep screen awake during Child Mode communication when enabled in Accessibility Settings.
   useEffect(() => {
@@ -1027,11 +1080,22 @@ export default function ChildAACScreen() {
     );
   }
 
-  const filteredWords = words.filter((w) => {
-    if (activeCategory === 'all') return true;
-    if (activeCategory === 'favorit') return w.isFavorite === true;
-    return w.categoryId === activeCategory;
-  });
+  const filteredWords = (() => {
+    const list = words.filter((w) => {
+      if (activeCategory === 'all') return true;
+      if (activeCategory === 'favorit') return w.isFavorite === true;
+      return w.categoryId === activeCategory;
+    });
+    if (activeCategory === 'favorit' && favoriteWordIds.length > 0) {
+      const orderMap = new Map(favoriteWordIds.map((id, i) => [id, i]));
+      return list.slice().sort((a, b) => {
+        const ai = orderMap.has(a.id) ? (orderMap.get(a.id) as number) : Number.MAX_SAFE_INTEGER;
+        const bi = orderMap.has(b.id) ? (orderMap.get(b.id) as number) : Number.MAX_SAFE_INTEGER;
+        return ai - bi;
+      });
+    }
+    return list;
+  })();
 
   const categoriesConfig = [
     { id: 'all', labelKey: 'aac.tabAll', icon: 'shapes', color: '#00B5B8', rgba: '0, 181, 184' },
@@ -1137,6 +1201,28 @@ export default function ChildAACScreen() {
         <View style={styles.graceBanner}>
           <Text style={styles.graceBannerText}>{t('aac.graceBanner')}</Text>
         </View>
+      ) : null}
+
+      {/* Active Routine Banner Chip (lets child reopen minimized First-Then Board anytime) */}
+      {activeRoutine && activeRoutineCurrentStep && !routineModalOpen ? (
+        <TouchableOpacity
+          style={styles.routineBanner}
+          onPress={() => {
+            hapticImpact(Haptics.ImpactFeedbackStyle.Light);
+            setRoutineModalOpen(true);
+          }}
+          activeOpacity={0.85}
+        >
+          <View style={styles.routineBannerLeft}>
+            <FontAwesome5 name={activeRoutine.icon as any} size={15} color="#11427B" />
+            <Text style={styles.routineBannerText} numberOfLines={1}>
+              {t('routine.activeBannerChip', {
+                step: resolveStepLabel(activeRoutineCurrentStep, language),
+              })}
+            </Text>
+          </View>
+          <FontAwesome5 name="chevron-right" size={13} color="#11427B" />
+        </TouchableOpacity>
       ) : null}
 
       {/* Sentence Strip & Actions */}
@@ -1387,6 +1473,19 @@ export default function ChildAACScreen() {
         onClose={() => setShowCalmMode(false)}
         parentNotified={calmParentNotified}
       />
+
+      {/* Panduan Rutinitas Visual (First-Then Board) */}
+      <ChildRoutineModal
+        visible={routineModalOpen}
+        routine={activeRoutine}
+        session={activeRoutineSession}
+        onMinimize={() => {
+          finishedRoutineLocallyRef.current = false;
+          setRoutineModalOpen(false);
+        }}
+        onCompleteStep={handleCompleteRoutineStep}
+        onFinishRoutine={handleFinishChildRoutine}
+      />
     </SafeAreaView>
   );
 }
@@ -1395,6 +1494,29 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F8FF' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F0F8FF' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center' },
+  routineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#E0F2FE',
+    borderBottomWidth: 1,
+    borderBottomColor: '#BAE6FD',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+  },
+  routineBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    flex: 1,
+    marginRight: 8,
+  },
+  routineBannerText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#11427B',
+    flex: 1,
+  },
   header: { 
     flexDirection: 'row',
     justifyContent: 'space-between',

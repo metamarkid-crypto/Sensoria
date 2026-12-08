@@ -1,60 +1,49 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, Share } from 'react-native';
-import { FontAwesome5 } from '@expo/vector-icons';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, Share, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { supabase, sendAACMessage } from '../../services/db/supabase';
 import { queuePendingMessage, getMessagesCache, appendMessageToCache } from '../../services/db/sqlite';
 import {
+  buildWordCategoryMap,
   computeActivity,
   computeTherapyReport,
   formatTherapyReportText,
+  previousRangeStartMs,
   EMPTY_ACTIVITY,
   rangeStartMs,
   type ActivityStats,
 } from '../../services/db/analytics';
+import { exportTherapyReportPdf } from '../../services/report/therapyReportPdf';
 import { useAACStore } from '../../store/useAACStore';
-import { formatDate, formatTime } from '../../utils/format';
-import { buildChildProfileFromRow } from '../../utils/childProfileHelpers';
+import { formatDate, formatTime, toTimestampMs } from '../../utils/format';
+import { buildChildProfileFromRow, computeChronologicalAge } from '../../utils/childProfileHelpers';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import * as Haptics from 'expo-haptics';
 import { useAccessibleAction } from '../../hooks/useAccessibleAction';
 import { useTranslation } from '../../i18n';
 
-// ── Coming Soon modal (fitur yang sedang dikembangkan) ──────────────────────
-// Elegan dan informatif: pengguna paham fiturnya nyata dan sedang disiapkan,
-// bukan tombol mati.
-function ComingSoonModal({ visible, onClose, title }: { visible: boolean; onClose: () => void; title: string }) {
-  const { t } = useTranslation();
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalCard}>
-          <View style={styles.modalIconBox}>
-            <FontAwesome5 name="toolbox" size={28} color="#16A34A" />
-          </View>
-          <Text style={styles.modalTitle}>{t('home.comingSoonTitle')}</Text>
-          <Text style={styles.modalDesc}>{t('home.comingSoonDesc', { feature: title })}</Text>
-          <View style={styles.modalBadge}>
-            <FontAwesome5 name="hammer" size={11} color="#A16207" />
-            <Text style={styles.modalBadgeText}>{t('home.comingSoonBadge')}</Text>
-          </View>
-          <TouchableOpacity style={styles.modalCloseBtn} onPress={onClose} activeOpacity={0.85}>
-            <Text style={styles.modalCloseText}>{t('home.comingSoonClose')}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </Modal>
-  );
-}
+const seedWordsList: Array<{
+  word_id?: string;
+  word_en?: string;
+  word_ms?: string;
+  word_zh?: string;
+  categoryId?: string;
+}> = require('../../../assets/data/arasaac.json');
 
 export default function ParentHomeScreen() {
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation();
-  const { pairingCode, language, deviceId, childProfile, localParentName } = useAACStore();
+  const { pairingCode, language, deviceId, childProfile, localParentName, routineHistory } = useAACStore();
   
   const [recentMessage, setRecentMessage] = useState<any>(null);
-  const [comingSoonVisible, setComingSoonVisible] = useState(false);
+  const [exportModalVisible, setExportModalVisible] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+
+  const wordCategoryMap = useMemo(() => buildWordCategoryMap(seedWordsList), []);
   
   const { childStatus } = useAACStore();
   const currentAddress = childStatus.lastAddress || t('home.locationUnavailable');
@@ -70,6 +59,7 @@ export default function ParentHomeScreen() {
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [activity, setActivity] = useState<ActivityStats>(EMPTY_ACTIVITY);
   const [activityRows, setActivityRows] = useState<Array<{ sender_role?: string; text_content?: string | null; timestamp?: unknown }>>([]);
+  const [prevActivityRows, setPrevActivityRows] = useState<Array<{ sender_role?: string; text_content?: string | null; timestamp?: unknown }>>([]);
   // Bumped on every child realtime INSERT so the active range re-fetches —
   // a live tap on the child's board is reflected in the stats immediately.
   const [refreshTick, setRefreshTick] = useState<number>(0);
@@ -80,6 +70,7 @@ export default function ParentHomeScreen() {
     if (tab === activeTab) return;
     setActivity(EMPTY_ACTIVITY);
     setActivityRows([]);
+    setPrevActivityRows([]);
     setActiveTab(tab);
   };
 
@@ -225,7 +216,7 @@ export default function ParentHomeScreen() {
     };
   }, [linkedChildId]);
 
-  // ── Activity analytics: real data for today / 7d / 30d ────────────────────
+  // ── Activity analytics: real data for today / 7d / 30d (+ previous period) ─
   useEffect(() => {
     if (!pairingCode) return;
 
@@ -234,26 +225,33 @@ export default function ParentHomeScreen() {
     (async () => {
       const nowMs = Date.now();
       const startMs = rangeStartMs(activeTab, nowMs);
+      const prevStartMs = previousRangeStartMs(activeTab, nowMs);
 
-      // Lower-bound only: no upper bound, so a child message stamped a few
-      // seconds in the "future" (device clock skew) is never dropped.
+      // Single query spanning previous + current window for period-over-period trends.
       const { data, error } = await supabase
         .from('messages')
         .select('sender_role, text_content, timestamp')
         .eq('channel_id', pairingCode)
-        .gte('timestamp', startMs)
+        .gte('timestamp', prevStartMs)
         .order('timestamp', { ascending: true });
 
       if (cancelled) return;
 
-      let rows = !error && data ? data : [];
+      let allRows = !error && data ? data : [];
       if (error && pairingCode) {
-        const cached = await getMessagesCache(pairingCode, 300);
-        rows = cached.filter((m: any) => Number(m.timestamp) >= startMs);
+        const cached = await getMessagesCache(pairingCode, 500);
+        allRows = cached.filter((m: any) => toTimestampMs(m.timestamp) >= prevStartMs);
       }
 
-      setActivityRows(rows);
-      setActivity(computeActivity(rows, activeTab, nowMs));
+      const currentRows = allRows.filter((m: any) => toTimestampMs(m.timestamp) >= startMs);
+      const previousRows = allRows.filter((m: any) => {
+        const ts = toTimestampMs(m.timestamp);
+        return ts >= prevStartMs && ts < startMs;
+      });
+
+      setActivityRows(currentRows);
+      setPrevActivityRows(previousRows);
+      setActivity(computeActivity(currentRows, activeTab, nowMs));
     })();
 
     return () => {
@@ -261,20 +259,70 @@ export default function ParentHomeScreen() {
     };
   }, [pairingCode, activeTab, refreshTick]);
 
-  const handleExportReport = async () => {
+  const buildCurrentTherapyReport = () => {
+    const nowMs = Date.now();
+    const startMs = rangeStartMs(activeTab, nowMs);
+    return computeTherapyReport(activityRows, {
+      previousRows: prevActivityRows,
+      wordCategoryMap,
+      routineHistory,
+      rangeStart: startMs,
+    });
+  };
+
+  const handleExportReport = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setExportModalVisible(true);
+  };
+
+  const handleExportPdf = async () => {
+    if (isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+    try {
+      const activeTabObj = ACTIVITY_TABS.find((tab) => tab.id === activeTab);
+      const rangeLabel = activeTabObj ? t(activeTabObj.labelKey) : activeTab;
+      const childName = childProfile?.nickname || childProfile?.full_name || t('aac.childFallback');
+      const report = buildCurrentTherapyReport();
+
+      await exportTherapyReportPdf({
+        childProfile,
+        fallbackChildName: t('aac.childFallback'),
+        rangeLabel,
+        generatedDate: formatDate(new Date().toISOString()),
+        language,
+        report,
+        dialogTitle: t('home.exportReportTitle', { name: childName }),
+      });
+      setExportModalVisible(false);
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: t('common.failed'),
+        text2: t('home.exportReportFailed'),
+        position: 'top',
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  const handleExportText = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const activeTabObj = ACTIVITY_TABS.find((tab) => tab.id === activeTab);
     const rangeLabel = activeTabObj ? t(activeTabObj.labelKey) : activeTab;
     const childName = childProfile?.nickname || childProfile?.full_name || t('aac.childFallback');
-    const report = computeTherapyReport(activityRows);
+    const report = buildCurrentTherapyReport();
     const text = formatTherapyReportText({
       childName,
+      ageDisplay: computeChronologicalAge(childProfile?.birthDate, language),
+      therapistOrSchool: childProfile?.therapistOrSchool,
       rangeLabel,
       generatedDate: formatDate(new Date().toISOString()),
       report,
     });
 
     try {
+      setExportModalVisible(false);
       await Share.share({
         title: t('home.exportReportTitle', { name: childName }),
         message: text,
@@ -469,7 +517,7 @@ export default function ParentHomeScreen() {
             <Text style={[styles.gridText, { color: '#16A34A' }]} numberOfLines={1} adjustsFontSizeToFit>{t('home.vocab')}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.gridItem} onPress={() => setComingSoonVisible(true)}>
+          <TouchableOpacity style={styles.gridItem} onPress={() => navigation.navigate('ParentRoutines')}>
             <View style={[styles.gridIconBox, { backgroundColor: '#FEF3C7' }]}>
               <FontAwesome5 name="calendar-check" size={20} color="#D97706" />
             </View>
@@ -617,11 +665,101 @@ export default function ParentHomeScreen() {
         </View>
       </View>
 
-        <ComingSoonModal
-          visible={comingSoonVisible}
-          onClose={() => setComingSoonVisible(false)}
-          title={t('home.vocabRoutines')}
-        />
+        <Modal
+          visible={exportModalVisible}
+          transparent
+          animationType="slide"
+          onRequestClose={() => !isGeneratingPdf && setExportModalVisible(false)}
+        >
+          <TouchableOpacity
+            style={styles.exportOverlay}
+            activeOpacity={1}
+            onPress={() => !isGeneratingPdf && setExportModalVisible(false)}
+          >
+            <TouchableOpacity
+              activeOpacity={1}
+              style={[
+                styles.exportSheet,
+                { paddingBottom: Math.max(24, insets.bottom + 18) },
+              ]}
+            >
+              <View style={styles.exportHeader}>
+                <Text style={styles.exportTitle}>{t('report.modalTitle')}</Text>
+                <TouchableOpacity
+                  onPress={() => !isGeneratingPdf && setExportModalVisible(false)}
+                  style={styles.exportCloseBtn}
+                >
+                  <Ionicons name="close" size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.exportSub}>
+                {t('report.modalSub', {
+                  range: t(
+                    (ACTIVITY_TABS.find((tab) => tab.id === activeTab) ?? ACTIVITY_TABS[0]).labelKey,
+                  ),
+                })}
+              </Text>
+
+              {/* Option 1: Analytical PDF Report */}
+              <TouchableOpacity
+                style={styles.exportPrimaryOption}
+                onPress={handleExportPdf}
+                disabled={isGeneratingPdf}
+                activeOpacity={0.85}
+              >
+                <View style={styles.exportPrimaryIcon}>
+                  {isGeneratingPdf ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <FontAwesome5 name="file-pdf" size={20} color="#FFFFFF" />
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exportPrimaryTitle}>
+                    {isGeneratingPdf ? t('report.generating') : t('report.pdfBtn')}
+                  </Text>
+                  <Text style={styles.exportPrimarySub}>{t('report.pdfBtnSub')}</Text>
+                </View>
+                <FontAwesome5 name="chevron-right" size={14} color="#BFDBFE" />
+              </TouchableOpacity>
+
+              {/* Option 2: Plain Text Summary */}
+              <TouchableOpacity
+                style={styles.exportSecondaryOption}
+                onPress={handleExportText}
+                disabled={isGeneratingPdf}
+                activeOpacity={0.82}
+              >
+                <View style={styles.exportSecondaryIcon}>
+                  <FontAwesome5 name="share-alt" size={18} color="#0D9488" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exportSecondaryTitle}>{t('report.textBtn')}</Text>
+                  <Text style={styles.exportSecondarySub}>{t('report.textBtnSub')}</Text>
+                </View>
+                <FontAwesome5 name="chevron-right" size={14} color="#94A3B8" />
+              </TouchableOpacity>
+
+              {/* Subtle nudge if birth date or therapist info is missing */}
+              {(!childProfile?.birthDate || !childProfile?.therapistOrSchool) && (
+                <TouchableOpacity
+                  style={styles.profileNudge}
+                  onPress={() => {
+                    setExportModalVisible(false);
+                    navigation.navigate('UserProfile');
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="information-circle-outline" size={18} color="#0F766E" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.profileNudgeText}>{t('report.completeProfileHint')}</Text>
+                    <Text style={styles.profileNudgeLink}>{t('report.completeProfileAction')} →</Text>
+                  </View>
+                </TouchableOpacity>
+              )}
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </Modal>
         </ScrollView>
       </View>
     </View>
@@ -1055,5 +1193,121 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: 12,
-  }
+  },
+  exportOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  exportSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+  },
+  exportHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  exportTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  exportCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportSub: {
+    fontSize: 13,
+    color: '#64748B',
+    marginBottom: 16,
+    lineHeight: 19,
+  },
+  exportPrimaryOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: '#11427B',
+    borderRadius: 16,
+    padding: 15,
+    marginBottom: 12,
+  },
+  exportPrimaryIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportPrimaryTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  exportPrimarySub: {
+    fontSize: 12,
+    color: '#DBEAFE',
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  exportSecondaryOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: 16,
+    padding: 15,
+  },
+  exportSecondaryIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#CCFBF1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportSecondaryTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  exportSecondarySub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  profileNudge: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    borderRadius: 14,
+    padding: 12,
+    marginTop: 14,
+  },
+  profileNudgeText: {
+    fontSize: 12,
+    color: '#115E59',
+    lineHeight: 17,
+  },
+  profileNudgeLink: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F766E',
+    marginTop: 4,
+  },
 });

@@ -49,9 +49,9 @@ const check = (name, actual, expected) => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` → got ${a}, want ${e}`}`);
 };
 
-// 1 ── unknown / foreign keys never enter the store
+// 1 ── unknown / foreign keys never enter the store (language IS mirrored, nickname is NOT)
 check('drops unknown keys', sanitizeSettingsPatch({ cardSize: 'L', evil: 1 }), { cardSize: 'L' });
-check('drops language + nickname (not mirrored)', sanitizeSettingsPatch({ language: 'en', nickname: 'A' }), {});
+check('mirrors valid language & drops nickname', sanitizeSettingsPatch({ language: 'en', nickname: 'A' }), { language: 'en' });
 
 // 2 ── enums
 check('keeps valid enum', sanitizeSettingsPatch({ cardSize: 'XL', textSize: 'A+' }), { cardSize: 'XL', textSize: 'A+' });
@@ -79,8 +79,9 @@ check('rejects stringified booleans', sanitizeSettingsPatch({ highContrast: 'tru
 check('keeps a non-empty voice id', sanitizeSettingsPatch({ selectedVoice: 'id-male-1' }), { selectedVoice: 'id-male-1' });
 check('rejects empty / non-string voice', sanitizeSettingsPatch({ selectedVoice: '', volume: 1, selectedVoice2: 1 }), { volume: 1 });
 
-// 6 ── null / undefined mean "not provided"
-check('ignores null values', sanitizeSettingsPatch({ cardSize: null, volume: 0.5 }), { volume: 0.5 });
+// 6 ── null / undefined mean "not provided" (except activeRoutineSession which allows explicit null clear)
+check('ignores null values for normal keys', sanitizeSettingsPatch({ cardSize: null, volume: 0.5 }), { volume: 0.5 });
+check('allows explicit null for activeRoutineSession clear', sanitizeSettingsPatch({ activeRoutineSession: null }), { activeRoutineSession: null });
 
 // 7 ── junk payloads degrade to an empty patch, never throw
 check('null payload', sanitizeSettingsPatch(null), {});
@@ -90,11 +91,15 @@ check('array payload', sanitizeSettingsPatch([1, 2]), {});
 // 8 ── diff-only writes (no needless re-renders, no echo loops)
 check('diff drops unchanged keys', diffSettingsPatch({ volume: 0.5, highContrast: true }, { volume: 0.5, highContrast: false }), { highContrast: false });
 check('diff keeps changed keys', diffSettingsPatch({ volume: 0.5 }, { volume: 0.9 }), { volume: 0.9 });
+check('diff deep-compares activeRoutineSession', diffSettingsPatch(
+  { activeRoutineSession: { routineId: 'r1', completedStepIds: ['s1'], startedAt: 100 } },
+  { activeRoutineSession: { routineId: 'r1', completedStepIds: ['s1'], startedAt: 100 } },
+), {});
 
 // 9 ── whitelist integrity: every key is a real mirrored setting, no duplicates
 const unique = new Set(SYNCED_SETTING_KEYS);
 check('whitelist has no duplicates', unique.size, SYNCED_SETTING_KEYS.length);
-check('whitelist is non-empty', SYNCED_SETTING_KEYS.length, 16);
+check('whitelist has expected 23 keys', SYNCED_SETTING_KEYS.length, 23);
 check('calmButtonEnabled boolean passes & non-boolean drops', {
   valid: sanitizeSettingsPatch({ calmButtonEnabled: false }),
   invalid: sanitizeSettingsPatch({ calmButtonEnabled: 'yes' }),
