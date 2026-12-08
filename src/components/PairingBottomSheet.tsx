@@ -12,6 +12,7 @@ import { fetchChildSlotState, fetchActiveSlotPlans, type SlotPackRow } from '../
 import { createQrisCheckout, checkQrisStatus } from '../services/db/paywall';
 import { formatRupiah } from '../utils/format';
 import { buildChildProfileFromRow } from '../utils/childProfileHelpers';
+import { saveParentBio } from '../services/db/parentBio';
 
 interface Props {
   isVisible: boolean;
@@ -333,6 +334,13 @@ export default function PairingBottomSheet({ isVisible, onClose }: Props) {
         }
         setIsLoading(false);
         return;
+      }
+
+      // Ensure parent contact info (name + phone) is always synced right after
+      // linking so the linked child's backend dossier immediately shows it.
+      const currentParentBio = useAACStore.getState().parentBio;
+      if (deviceId && currentParentBio?.name?.trim()) {
+        void saveParentBio(deviceId, currentParentBio);
       }
 
       const { data: profile } = await supabase

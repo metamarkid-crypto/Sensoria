@@ -193,7 +193,8 @@ export default function ChildAACScreen() {
       totalSteps: routine.steps.length,
     });
     setActiveRoutineSession(null);
-    syncSettings({ activeRoutineSession: null });
+    const updatedHistory = useAACStore.getState().routineHistory;
+    syncSettings({ activeRoutineSession: null, routineHistory: updatedHistory });
   }, [addRoutineCompletion, setActiveRoutineSession, syncSettings]);
 
   // Keep screen awake during Child Mode communication when enabled in Accessibility Settings.

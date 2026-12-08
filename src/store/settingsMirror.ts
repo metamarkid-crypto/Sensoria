@@ -44,6 +44,7 @@ export const SYNCED_SETTING_KEYS = [
   'favoriteWordIds',
   'routines',
   'activeRoutineSession',
+  'routineHistory',
 ] as const;
 
 export type SyncedSettingKey = (typeof SYNCED_SETTING_KEYS)[number];
@@ -108,6 +109,24 @@ function coerce(key: SyncedSettingKey, value: unknown): SettingValue | undefined
         typeof (r as any).title_id === 'string' &&
         Array.isArray((r as any).steps),
     ) as Record<string, unknown>[];
+    return valid;
+  }
+
+  if (key === 'routineHistory') {
+    if (!Array.isArray(value)) return undefined;
+    const valid = value
+      .filter(
+        (r) =>
+          r &&
+          typeof r === 'object' &&
+          typeof (r as any).id === 'string' &&
+          typeof (r as any).routineId === 'string' &&
+          typeof (r as any).routineTitle === 'string' &&
+          typeof (r as any).completedAt === 'number' &&
+          Number.isFinite((r as any).completedAt) &&
+          typeof (r as any).totalSteps === 'number',
+      )
+      .slice(-50) as Record<string, unknown>[];
     return valid;
   }
 

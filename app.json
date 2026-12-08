@@ -3,14 +3,14 @@
     "name": "Sensoria AAC",
     "slug": "Sensoria",
     "scheme": "sensoria",
-    "version": "1.0.20",
+    "version": "1.0.21",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "id.sensoria.aac",
-      "buildNumber": "20",
+      "buildNumber": "21",
       "associatedDomains": ["applinks:aacsensoria.id"],
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -28,7 +28,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "id.sensoria.aac",
-      "versionCode": 20,
+      "versionCode": 21,
       "intentFilters": [
         {
           "action": "VIEW",

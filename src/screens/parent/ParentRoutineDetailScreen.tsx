@@ -112,7 +112,8 @@ export default function ParentRoutineDetailScreen() {
       totalSteps: routine.steps.length,
     });
     setActiveRoutineSession(null);
-    syncSettings({ activeRoutineSession: null });
+    const updatedHistory = useAACStore.getState().routineHistory;
+    syncSettings({ activeRoutineSession: null, routineHistory: updatedHistory });
     Toast.show({
       type: 'success',
       text1: t('routine.finishedToast'),

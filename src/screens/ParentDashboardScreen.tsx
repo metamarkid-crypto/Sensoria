@@ -8,6 +8,7 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import { evaluateAccess } from '../services/db/entitlement';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { supabase } from '../services/db/supabase';
+import { saveParentBio } from '../services/db/parentBio';
 import { useAACStore } from '../store/useAACStore';
 import { useTranslation } from '../i18n';
 
@@ -26,7 +27,20 @@ export default function ParentDashboardScreen() {
   const navigation = useNavigation<any>();
   const premium = useAACStore((s) => s.premium);
   const role = useAACStore((s) => s.role);
+  const parentBio = useAACStore((s) => s.parentBio);
   const refreshEntitlement = useAACStore((s) => s.refreshEntitlement);
+
+  // Silent self-heal: ensure this Parent's local bio (name + phone) is always
+  // mirrored in Supabase `child_devices` so older accounts or previously
+  // unlinked/re-linked parents never appear unnamed in the backend dashboard.
+  const bioHealedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (role !== 'Parent' || !deviceId || !parentBio?.name?.trim()) return;
+    const key = `${deviceId}:${parentBio.name.trim()}:${parentBio.phone || ''}`;
+    if (bioHealedRef.current === key) return;
+    bioHealedRef.current = key;
+    void saveParentBio(deviceId, parentBio);
+  }, [role, deviceId, parentBio]);
 
   // ── Strict Parent gating ("Compassionate Child, Strict Parent") ──────────
   // Zero offline tolerance: a locked parent is locked even offline. Local

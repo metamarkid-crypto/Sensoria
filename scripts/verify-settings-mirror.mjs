@@ -99,7 +99,17 @@ check('diff deep-compares activeRoutineSession', diffSettingsPatch(
 // 9 ── whitelist integrity: every key is a real mirrored setting, no duplicates
 const unique = new Set(SYNCED_SETTING_KEYS);
 check('whitelist has no duplicates', unique.size, SYNCED_SETTING_KEYS.length);
-check('whitelist has expected 23 keys', SYNCED_SETTING_KEYS.length, 23);
+check('whitelist has expected 24 keys', SYNCED_SETTING_KEYS.length, 24);
+check('routineHistory filters valid records', sanitizeSettingsPatch({
+  routineHistory: [
+    { id: 'rc1', routineId: 'r1', routineTitle: 'Pagi', completedAt: 1700000000, totalSteps: 5 },
+    { id: 'bad', routineId: 123 },
+  ],
+}), {
+  routineHistory: [
+    { id: 'rc1', routineId: 'r1', routineTitle: 'Pagi', completedAt: 1700000000, totalSteps: 5 },
+  ],
+});
 check('calmButtonEnabled boolean passes & non-boolean drops', {
   valid: sanitizeSettingsPatch({ calmButtonEnabled: false }),
   invalid: sanitizeSettingsPatch({ calmButtonEnabled: 'yes' }),
