@@ -591,6 +591,35 @@ check('buildTherapyReportHtml: contains child name, age, KPI, and escapes HTML X
   hasRoutine: true,
 });
 
+// ── 12. Release Version & Plugin Parity (app.json ↔ app.playstore.json ↔ package.json)
+const appJson = JSON.parse(readFileSync(join(ROOT, 'app.json'), 'utf8')).expo;
+const playJson = JSON.parse(readFileSync(join(ROOT, 'app.playstore.json'), 'utf8')).expo;
+const pkgJson = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+check('release parity: app.json, app.playstore.json & package.json versions match', {
+  appVersion: appJson.version,
+  playVersion: playJson.version,
+  pkgVersion: pkgJson.version,
+  appCode: appJson.android.versionCode,
+  playCode: playJson.android.versionCode,
+  appBuild: appJson.ios.buildNumber,
+  playBuild: playJson.ios.buildNumber,
+}, {
+  appVersion: pkgJson.version,
+  playVersion: pkgJson.version,
+  pkgVersion: pkgJson.version,
+  appCode: appJson.android.versionCode,
+  playCode: appJson.android.versionCode,
+  appBuild: appJson.ios.buildNumber,
+  playBuild: appJson.ios.buildNumber,
+});
+check('release parity: expo-sharing plugin present in both app.json and app.playstore.json', {
+  appHasSharing: Array.isArray(appJson.plugins) && appJson.plugins.includes('expo-sharing'),
+  playHasSharing: Array.isArray(playJson.plugins) && playJson.plugins.includes('expo-sharing'),
+}, {
+  appHasSharing: true,
+  playHasSharing: true,
+});
+
 console.log(
   failures === 0
     ? `\nALL ${passed} CORE LOGIC & PRE-RELEASE ASSET CHECKS PASS`

@@ -168,9 +168,9 @@ export default function ParentVocabularyScreen() {
   const loadWords = useCallback(async () => {
     try {
       await initDB();
-      const storeFavs = useAACStore.getState().favoriteWordIds;
-      if (storeFavs.length > 0) {
-        await setDbFavoriteWordIds(storeFavs);
+      const storeState = useAACStore.getState();
+      if (storeState.favoriteWordIds.length > 0 || storeState.vocabLevel === 'all') {
+        await setDbFavoriteWordIds(storeState.favoriteWordIds);
       }
       const localWords = await getAllWords();
       setWords(localWords);
@@ -289,7 +289,11 @@ export default function ParentVocabularyScreen() {
             }
             const nextWords = words.filter((w) => w.id !== word.id);
             setWords(nextWords);
-            const nextIds = nextWords.filter((w) => w.isFavorite).map((w) => w.id);
+            const validFavIds = new Set(nextWords.filter((w) => w.isFavorite).map((w) => w.id));
+            const nextIds = favoriteWordIds.filter((id) => id !== word.id && validFavIds.has(id));
+            for (const id of validFavIds) {
+              if (!nextIds.includes(id)) nextIds.push(id);
+            }
             setFavoriteWordIds(nextIds);
             syncSettings({ favoriteWordIds: nextIds });
             hapticNotification(Haptics.NotificationFeedbackType.Success);
@@ -353,7 +357,14 @@ export default function ParentVocabularyScreen() {
       const nextWords = [word, ...words];
       setWords(nextWords);
       if (newAutoFav) {
-        const nextIds = nextWords.filter((w) => w.isFavorite).map((w) => w.id);
+        const validFavIds = new Set(nextWords.filter((w) => w.isFavorite).map((w) => w.id));
+        const nextIds = [
+          word.id,
+          ...favoriteWordIds.filter((id) => id !== word.id && validFavIds.has(id)),
+        ];
+        for (const id of validFavIds) {
+          if (!nextIds.includes(id)) nextIds.push(id);
+        }
         setVocabLevel('custom');
         setFavoriteWordIds(nextIds);
         syncSettings({ vocabLevel: 'custom', favoriteWordIds: nextIds });

@@ -87,7 +87,7 @@ export default function ParentRoutineDetailScreen() {
       startedAt: Date.now(),
     };
     setActiveRoutineSession(session);
-    syncSettings({ activeRoutineSession: session });
+    syncSettings({ routines, activeRoutineSession: session });
     Toast.show({
       type: 'success',
       text1: t('routine.startedToast'),
